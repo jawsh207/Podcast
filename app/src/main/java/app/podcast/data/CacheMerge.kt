@@ -3,7 +3,7 @@ package app.podcast.data
 internal const val TOPIC_TOP_KEY = "__top__"
 internal const val MAX_CACHED_EPISODES = 200
 
-/** Cache key for a discovery topic; null is the main top-shows chart. */
+/** Cache key for a discovery topic; null is the trending chart. */
 fun discoverKey(topic: String?): String = topic ?: TOPIC_TOP_KEY
 
 /**

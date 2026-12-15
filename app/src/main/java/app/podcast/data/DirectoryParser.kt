@@ -3,75 +3,92 @@ package app.podcast.data
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Parses the public Apple Podcasts directory JSON into app models. */
+/** One show from the directory, with every category it is filed under. */
+data class DirectoryListing(val podcast: Podcast, val genres: List<String>)
+
+/** Turns Podcast Index's answers into app models. */
 object DirectoryParser {
-    data class TopEntry(val id: String, val category: String)
+    /** Reads the keyless search, which answers in the format many podcast apps already use. */
+    fun parseSearch(json: String): List<DirectoryListing> =
+        JSONObject(json).optJSONArray("results").objects()
+            .mapNotNull(::listingFromSearch)
+            .distinctBy { it.podcast.id }
 
-    fun parseTop(json: String): List<TopEntry> {
-        val root = JSONObject(json)
-        val results = root.optJSONObject("feed")?.optJSONArray("results") ?: return emptyList()
-        val entries = ArrayList<TopEntry>()
-        for (i in 0 until results.length()) {
-            val obj = results.optJSONObject(i) ?: continue
-            val rawId = obj.optString("id").trim()
-            if (rawId.isBlank()) continue
-            val id = if (rawId.startsWith("itunes:")) rawId else "itunes:$rawId"
-            val category = obj.optJSONArray("genres")
-                ?.optJSONObject(0)?.optString("name").orEmpty().trim()
-            entries.add(TopEntry(id = id, category = category))
-        }
-        return entries.distinctBy { it.id }
-    }
+    /** Reads the trending list, in the index's own format. */
+    fun parseFeeds(json: String): List<DirectoryListing> =
+        JSONObject(json).optJSONArray("feeds").objects()
+            .mapNotNull(::listingFromFeed)
+            .distinctBy { it.podcast.id }
 
-    fun parseLookup(json: String): List<Podcast> {
-        val root = JSONObject(json)
-        val results = root.optJSONArray("results") ?: return emptyList()
-        return results.objects().mapNotNull(::podcastFromJson).distinctBy { it.id }
-    }
-
-    /** Joins ranked top-chart entries with their lookup details, keeping the chart order. */
-    fun enrichTop(entries: List<TopEntry>, lookupJson: String): List<Podcast> {
-        val byId = parseLookup(lookupJson).associateBy { it.id }
-        return entries.mapNotNull { entry ->
-            byId[entry.id]?.let { podcast ->
-                podcast.copy(category = entry.category.ifBlank { podcast.category })
-            }
-        }
-    }
-
-    private fun podcastFromJson(obj: JSONObject): Podcast? {
-        val feedUrl = obj.optString("feedUrl").trim()
-        if (!isFeedUrl(feedUrl)) return null
-
-        val collectionId = obj.optLong("collectionId", 0L).takeIf { it > 0L }
-            ?: obj.optLong("trackId", 0L).takeIf { it > 0L }
-        val id = if (collectionId != null) "itunes:$collectionId" else "feed:" + sha256(feedUrl).take(24)
-        val title = firstNonBlank(
-            obj.optString("collectionName"),
-            obj.optString("trackName"),
-            obj.optString("artistName"),
+    private fun listingFromSearch(obj: JSONObject): DirectoryListing? {
+        val genres = obj.optJSONArray("genres").strings().filterNot { it.startsWith("Podca", ignoreCase = true) }
+        return listing(
+            itunesId = obj.optLong("collectionId", 0L).takeIf { it > 0L } ?: obj.optLong("trackId", 0L),
+            feedUrl = obj.text("feedUrl"),
+            title = firstNonBlank(obj.text("collectionName"), obj.text("trackName")),
+            author = obj.text("artistName"),
+            description = "",
+            artwork = firstNonBlank(obj.text("artworkUrl600"), obj.text("artworkUrl100"), obj.text("artworkUrl60")),
+            category = firstNonBlank(obj.text("primaryGenreName"), genres.firstOrNull().orEmpty()),
+            genres = genres + listOf(obj.text("primaryGenreName")).filter { it.isNotBlank() },
         )
+    }
+
+    private fun listingFromFeed(obj: JSONObject): DirectoryListing? {
+        if (obj.optInt("dead", 0) == 1) return null
+        val categories = obj.optJSONObject("categories")
+        val genres = categories?.keys()?.asSequence()
+            ?.map { categories.text(it) }?.filter { it.isNotBlank() }?.toList().orEmpty()
+        return listing(
+            itunesId = obj.optLong("itunesId", 0L),
+            feedUrl = obj.text("url"),
+            title = obj.text("title"),
+            author = firstNonBlank(obj.text("author"), obj.text("ownerName")),
+            description = FeedParser.stripHtml(obj.text("description")),
+            artwork = firstNonBlank(obj.text("artwork"), obj.text("image")),
+            category = genres.firstOrNull().orEmpty(),
+            genres = genres,
+        )
+    }
+
+    private fun listing(
+        itunesId: Long,
+        feedUrl: String,
+        title: String,
+        author: String,
+        description: String,
+        artwork: String,
+        category: String,
+        genres: List<String>,
+    ): DirectoryListing? {
+        val link = cleanMediaUrl(feedUrl) ?: return null
         if (title.isBlank()) return null
-
-        val artwork = firstNonBlank(
-            obj.optString("artworkUrl600"),
-            obj.optString("artworkUrl100"),
-            obj.optString("artworkUrl60"),
-        )
-        return Podcast(
-            id = id,
-            title = title,
-            author = obj.optString("artistName").trim(),
-            description = obj.optString("description").trim(),
-            artworkUrl = artwork,
-            feedUrl = feedUrl,
-            category = obj.optString("primaryGenreName").trim(),
+        return DirectoryListing(
+            Podcast(
+                id = if (itunesId > 0L) "itunes:$itunesId" else feedId(link),
+                title = title,
+                author = author,
+                description = description,
+                artworkUrl = cleanMediaUrl(artwork).orEmpty(),
+                feedUrl = link,
+                category = category,
+            ),
+            genres,
         )
     }
 
-    private fun firstNonBlank(vararg values: String): String =
-        values.firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+    private fun firstNonBlank(vararg values: String): String = values.firstOrNull { it.isNotBlank() }.orEmpty()
 
-    private fun JSONArray.objects(): List<JSONObject> =
-        (0 until length()).mapNotNull { optJSONObject(it) }
+    /** The value as trimmed text; a JSON null counts as empty rather than the word "null". */
+    private fun JSONObject.text(key: String): String = if (isNull(key)) "" else optString(key).trim()
+
+    private fun JSONArray?.objects(): List<JSONObject> =
+        this?.let { array -> (0 until array.length()).mapNotNull { array.optJSONObject(it) } }.orEmpty()
+
+    private fun JSONArray?.strings(): List<String> =
+        this?.let { array -> (0 until array.length()).map { array.optString(it).trim() } }.orEmpty()
+            .filter { it.isNotBlank() }
 }
+
+/** The id of a show known only by its feed link. */
+fun feedId(feedUrl: String): String = "feed:" + sha256(feedUrl).take(24)

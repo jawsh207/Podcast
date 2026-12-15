@@ -1,56 +1,56 @@
 package app.podcast.ui
 
 import android.app.Application
+import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import app.podcast.R
 import app.podcast.data.BackgroundRefresh
-import app.podcast.data.DownloadProgress
-import app.podcast.data.DownloadRecord
-import app.podcast.data.DownloadState
 import app.podcast.data.Episode
-import app.podcast.data.FeedResult
 import app.podcast.data.PLAYBACK_SPEEDS
 import app.podcast.data.Podcast
 import app.podcast.data.PodcastRepository
 import app.podcast.data.Settings
 import app.podcast.data.StoredState
 import app.podcast.data.ThemeMode
+import app.podcast.data.Topic
+import app.podcast.data.continueListening
 import app.podcast.data.discoverKey
+import app.podcast.data.findEpisode
 import app.podcast.data.friendlyError
 import app.podcast.data.hasFeedUrl
 import app.podcast.data.isFeedUrl
-import app.podcast.data.mergePodcast
+import app.podcast.data.newEpisodes
 import app.podcast.data.sameShow
+import app.podcast.data.startPositionOf
+import app.podcast.data.subscribed
+import app.podcast.data.unsubscribed
+import app.podcast.data.withProgress
+import app.podcast.data.withRecent
+import app.podcast.data.withSearch
 import app.podcast.playback.PlaybackController
+import app.podcast.playback.QueueItem
 import app.podcast.work.BackgroundRefreshScheduler
+import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.File
-import kotlin.math.abs
 
-data class DiscoverUiState(
-    val loading: Boolean = false,
-    val shows: List<Podcast> = emptyList(),
-    val error: String? = null,
-    val topic: String? = null,
-)
+/** Whether something is being loaded, and what went wrong the last time. */
+data class LoadState(val loading: Boolean = false, val error: String? = null)
 
 data class SearchUiState(
     val query: String = "",
@@ -62,613 +62,308 @@ data class SearchUiState(
     val feedError: String? = null,
 )
 
-data class ShowUiState(
-    val podcast: Podcast? = null,
-    val episodes: List<Episode> = emptyList(),
-    val loading: Boolean = false,
-    val refreshing: Boolean = false,
-    val loaded: Boolean = false,
-    val error: String? = null,
-)
-
-data class PlaybackUiState(
-    val episode: Episode? = null,
-    val isPlaying: Boolean = false,
-    val isBuffering: Boolean = false,
-    val positionMs: Long = 0L,
-    val durationMs: Long = 0L,
-    val speed: Float = 1f,
-    val error: String? = null,
+/** What the Home tab shows from the listener's own library. */
+data class HomeUiState(
+    val continueListening: List<Episode> = emptyList(),
+    val newEpisodes: List<Episode> = emptyList(),
+    val shows: List<Podcast> = emptyList(),
 )
 
 sealed interface AppEvent {
     data class OpenShow(val id: String) : AppEvent
-    data object Back : AppEvent
+    data class Message(@param:StringRes val text: Int) : AppEvent
 }
 
 class PodcastViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = PodcastRepository.get(application)
+    private val controller = PlaybackController(application, viewModelScope)
 
     val stored: StateFlow<StoredState> = repository.state
+    val ready: StateFlow<Boolean> = repository.ready
+    val downloads = repository.downloads.progress
+    val player = controller.state
+    val position = controller.position
 
-    private val _discover = MutableStateFlow(DiscoverUiState(loading = true))
-    val discover: StateFlow<DiscoverUiState> = _discover.asStateFlow()
+    /** The Home rows, worked out again only when something in them can have changed. */
+    val home: StateFlow<HomeUiState> = stored
+        .distinctUntilChanged { old, new ->
+            old.subscriptions === new.subscriptions && old.episodesByPodcast === new.episodesByPodcast &&
+                old.recent === new.recent && old.playedIds === new.playedIds && old.positions === new.positions
+        }
+        .map(::homeFrom)
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
+
+    private val _explore = MutableStateFlow<Map<String, LoadState>>(emptyMap())
+
+    /** Loading state of each Explore row, by [discoverKey]. The shows themselves are in [stored]. */
+    val explore: StateFlow<Map<String, LoadState>> = _explore.asStateFlow()
+
+    private val _shows = MutableStateFlow<Map<String, LoadState>>(emptyMap())
+
+    /** Loading state of each opened show, by id. */
+    val shows: StateFlow<Map<String, LoadState>> = _shows.asStateFlow()
+
+    private val _opened = MutableStateFlow<Map<String, Podcast>>(emptyMap())
+
+    /** Shows opened from a search result or an Explore card, until their feed has been saved. */
+    val opened: StateFlow<Map<String, Podcast>> = _opened.asStateFlow()
+
+    private val _refreshing = MutableStateFlow(false)
+    val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
 
     private val _search = MutableStateFlow(SearchUiState())
     val search: StateFlow<SearchUiState> = _search.asStateFlow()
 
-    private val _show = MutableStateFlow(ShowUiState())
-    val show: StateFlow<ShowUiState> = _show.asStateFlow()
-
-    private val _refreshingSubscriptions = MutableStateFlow(false)
-    val refreshingSubscriptions: StateFlow<Boolean> = _refreshingSubscriptions.asStateFlow()
-
-    private val _downloadUi = MutableStateFlow<Map<String, DownloadProgress>>(emptyMap())
-    val downloadUi: StateFlow<Map<String, DownloadProgress>> = _downloadUi.asStateFlow()
-
-    private val _nowPlaying = MutableStateFlow<Episode?>(null)
-
-    private val controller = PlaybackController(application, viewModelScope) { episodeId ->
-        onEpisodeEnded(episodeId)
-    }
-
-    val playback: StateFlow<PlaybackUiState> =
-        combine(_nowPlaying, controller.state, stored) { episode, player, saved ->
-            val loaded = episode != null && player.mediaId == episode.id
-            val matches = episode != null && (loaded || player.mediaId == null)
-            val duration = when {
-                loaded && player.durationMs > 0L -> player.durationMs
-                else -> episode?.durationMs ?: 0L
-            }
-            val position = when {
-                loaded -> player.positionMs
-                matches -> episode?.let { startPositionFor(it, saved) } ?: 0L
-                else -> 0L
-            }
-            PlaybackUiState(
-                episode = episode,
-                isPlaying = loaded && player.isPlaying,
-                isBuffering = loaded && player.isBuffering,
-                positionMs = if (duration > 0L) position.coerceAtMost(duration) else position,
-                durationMs = duration,
-                speed = if (loaded) player.speed else saved.settings.speed,
-                error = if (matches || player.mediaId == null) player.error else null,
-            )
-        }.stateIn(viewModelScope, SharingStarted.Eagerly, PlaybackUiState())
-
     private val _events = Channel<AppEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
 
-    private var discoverJob: Job? = null
-    private var discoverRequest = 0
+    private val loadedTopics = mutableSetOf<String>()
     private var searchJob: Job? = null
     private var feedJob: Job? = null
-    private var showJob: Job? = null
-    private var refreshJob: Job? = null
 
     init {
         viewModelScope.launch {
-            val loaded = repository.load()
-            val saved = repository.state.value
-            if (loaded) {
-                BackgroundRefreshScheduler.update(application, saved.settings.backgroundRefresh)
+            if (!repository.load()) {
+                _events.send(AppEvent.Message(R.string.library_unreadable))
+                return@launch
             }
-            if (saved.settings.refreshOnOpen) {
-                loadDiscover(null)
-                if (saved.subscriptions.isNotEmpty()) refreshSubscriptions()
-            } else {
-                val cachedTop = saved.discoverByTopic[discoverKey(null)].orEmpty()
-                _discover.value = DiscoverUiState(shows = cachedTop, topic = null)
-            }
+            val saved = stored.value
+            BackgroundRefreshScheduler.update(application, saved.settings.backgroundRefresh)
+            if (saved.settings.refreshOnOpen) refreshSubscriptions(quietly = true)
         }
-        startDownloadPoller()
-        startProgressSaver()
-        restorePlaybackEpisode()
+        viewModelScope.launch { repository.downloads.watch() }
     }
+
+    private fun homeFrom(saved: StoredState): HomeUiState {
+        val newest = saved.episodesByPodcast.mapValues { (_, list) -> list.maxOfOrNull { it.publishedAt } ?: 0L }
+        return HomeUiState(
+            continueListening = saved.continueListening(),
+            newEpisodes = saved.newEpisodes(60).filter { it.id !in saved.playedIds }.take(20),
+            shows = saved.subscriptions.sortedByDescending { newest[it.id] ?: 0L },
+        )
+    }
+
+    private fun message(@StringRes text: Int) {
+        _events.trySend(AppEvent.Message(text))
+    }
+
+    // ---- Explore ----
 
     /**
-     * When the activity is recreated while the playback service still holds an episode, put that
-     * episode back into the UI state so the mini player and Now playing show what is loaded.
+     * Loads a topic's row, or the trending one when [topic] is null. Saved shows stay on screen
+     * meanwhile. Each row loads once while the app runs, unless [again] is set.
      */
-    private fun restorePlaybackEpisode() {
+    fun loadTopic(topic: Topic?, again: Boolean = false) {
+        val key = discoverKey(topic?.name)
+        if (_explore.value[key]?.loading == true) return
+        if (!again && key in loadedTopics) return
+        val saved = stored.value
+        if (!again && !saved.settings.refreshOnOpen && !saved.discoverByTopic[key].isNullOrEmpty()) return
+        loadedTopics += key
+        _explore.update { it + (key to LoadState(loading = true)) }
         viewModelScope.launch {
-            var attemptedMediaId: String? = null
-            controller.state.collect { state ->
-                val mediaId = state.mediaId ?: return@collect
-                if (_nowPlaying.value != null || mediaId == attemptedMediaId) return@collect
-                attemptedMediaId = mediaId
-                repository.load()
-                val saved = repository.state.value
-                val episode = saved.downloads.firstOrNull { it.episode.id == mediaId }?.episode
-                    ?: saved.episodesByPodcast.values.asSequence().flatten()
-                        .firstOrNull { it.id == mediaId }
-                if (episode != null) _nowPlaying.value = episode
-            }
-        }
-    }
-
-    // ---- Discovery ----
-
-    fun loadDiscover(topic: String?) {
-        discoverJob?.cancel()
-        val request = ++discoverRequest
-        val current = _discover.value
-        val cached = stored.value.discoverByTopic[discoverKey(topic)].orEmpty()
-        // Show saved data at once, then update it with the latest list in the background.
-        val shown = if (current.topic == topic) {
-            current.shows.ifEmpty { cached }
-        } else {
-            cached
-        }
-        _discover.value = DiscoverUiState(loading = true, shows = shown, topic = topic)
-        discoverJob = viewModelScope.launch {
-            val result = resultOf { repository.refreshDiscover(topic) }
-            if (request != discoverRequest) return@launch
-            result.onSuccess { shows ->
-                _discover.value = DiscoverUiState(loading = false, shows = shows, topic = topic)
-            }.onFailure { error ->
-                _discover.update {
-                    it.copy(loading = false, error = friendlyError(error), topic = topic)
-                }
-            }
+            val error = errorOf { repository.refreshTopic(topic) }
+            _explore.update { it + (key to LoadState(error = error)) }
         }
     }
 
     // ---- Search ----
 
-    private fun cancelSearchJobs() {
+    fun prepareSearch() {
         searchJob?.cancel()
         feedJob?.cancel()
-        searchJob = null
-        feedJob = null
-    }
-
-    fun prepareSearch() {
-        cancelSearchJobs()
         _search.value = SearchUiState()
     }
 
     fun search(query: String) {
-        cancelSearchJobs()
-        val trimmed = query.trim()
-        val remote = trimmed.isNotEmpty() && !isFeedUrl(trimmed)
+        searchJob?.cancel()
+        feedJob?.cancel()
+        val term = query.trim()
+        val remote = term.length >= 2 && !isFeedUrl(term)
         _search.value = SearchUiState(query = query, loading = remote)
         if (!remote) return
-
         searchJob = viewModelScope.launch {
-            delay(400)
-            val result = resultOf { repository.search(trimmed) }
-            if (_search.value.query.trim() != trimmed) return@launch
-            result.onSuccess { shows ->
-                _search.update {
-                    it.copy(
-                        loading = false,
-                        results = shows.distinctBy { show -> show.id },
-                        error = null,
-                        hasSearched = true,
-                    )
-                }
-            }.onFailure { error ->
-                _search.update {
-                    it.copy(loading = false, error = friendlyError(error), hasSearched = true)
-                }
+            delay(450)
+            try {
+                val found = repository.search(term)
+                _search.update { it.copy(loading = false, results = found, hasSearched = true) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _search.update { it.copy(loading = false, error = friendlyError(error), hasSearched = true) }
             }
         }
     }
 
-    fun addFeedFromUrl(url: String) {
-        val clean = url.trim()
-        if (!isFeedUrl(clean)) {
-            _search.update {
-                it.copy(feedError = "Enter a full RSS feed link that starts with http:// or https://.")
-            }
+    /** Remembers the current search, once a result was opened or Search was pressed. */
+    fun rememberSearch() {
+        val term = _search.value.query
+        if (!isFeedUrl(term)) repository.edit { it.withSearch(term) }
+    }
+
+    fun forgetSearch(term: String) = repository.edit { it.copy(searches = it.searches - term) }
+
+    fun addFeed(url: String) {
+        if (_search.value.addingFeed) return
+        val known = stored.value.subscriptions.firstOrNull { it.hasFeedUrl(url) }
+        if (known != null) {
+            openShow(known)
+            _events.trySend(AppEvent.OpenShow(known.id))
             return
         }
-        if (_search.value.addingFeed) return
-        cancelSearchJobs()
         _search.update { it.copy(addingFeed = true, feedError = null) }
-
         feedJob = viewModelScope.launch {
-            val existing = stored.value.subscriptions.firstOrNull { it.hasFeedUrl(clean) }
-            if (existing != null) {
+            try {
+                val show = repository.addFeed(url).podcast
                 _search.update { it.copy(addingFeed = false) }
-                openPodcast(existing)
-                _events.send(AppEvent.OpenShow(existing.id))
-                return@launch
-            }
-
-            val result = resultOf { repository.feedFromUrl(clean) }
-            result.onSuccess { feed ->
-                val saved = repository.saveFeed(feed.podcast, feed.episodes)
-                _search.update { it.copy(addingFeed = false) }
-                openPodcast(saved.podcast, prefetched = saved.episodes)
-                _events.send(AppEvent.OpenShow(saved.podcast.id))
-            }.onFailure { error ->
+                _events.send(AppEvent.OpenShow(show.id))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
                 _search.update { it.copy(addingFeed = false, feedError = friendlyError(error)) }
             }
         }
     }
 
-    // ---- Show details and subscriptions ----
+    // ---- Shows ----
 
-    /** Opens a show from a directory card, saved copy or search result. */
-    fun openPodcast(podcast: Podcast, prefetched: List<Episode>? = null): Podcast {
-        showJob?.cancel()
-        val resolved = repository.resolvePodcast(podcast)
-        val cachedShow = stored.value.podcastCache[resolved.id]
-        // Prefer saved feed details for display, filling any gaps from the tapped card.
-        val shownPodcast = if (cachedShow != null) mergePodcast(resolved, cachedShow) else resolved
-        val cached = prefetched ?: stored.value.episodesByPodcast[resolved.id].orEmpty()
-        val canFetch = prefetched == null && shownPodcast.feedUrl.isNotBlank()
-        _show.value = ShowUiState(
-            podcast = shownPodcast,
-            episodes = cached,
-            loading = canFetch && cached.isEmpty(),
-            refreshing = canFetch && cached.isNotEmpty(),
-            loaded = prefetched != null || cached.isNotEmpty() || !canFetch,
-        )
-        if (canFetch) fetchShow(shownPodcast)
-        return resolved
+    /** Gets a show ready to open and looks for new episodes. Returns the id to open it by. */
+    fun openShow(podcast: Podcast): String {
+        val show = repository.resolve(podcast)
+        _opened.update { it + (show.id to show) }
+        refreshShow(show.id)
+        return show.id
     }
 
-    private fun fetchShow(podcast: Podcast) {
-        showJob = viewModelScope.launch {
-            val result = resultOf { repository.fetchAndSaveFeed(podcast) }
-            if (_show.value.podcast?.sameShow(podcast) != true) return@launch
-            result.onSuccess { feed -> updateOpenShow(feed) }.onFailure { error ->
-                _show.update {
-                    it.copy(
-                        loading = false,
-                        refreshing = false,
-                        error = friendlyError(error),
-                    )
-                }
-            }
-        }
-    }
+    private fun showById(id: String): Podcast? =
+        stored.value.subscriptions.firstOrNull { it.id == id }
+            ?: stored.value.podcastCache[id]
+            ?: _opened.value[id]
 
-    /** Replaces the open show screen with a freshly saved feed, if that show is on screen. */
-    private fun updateOpenShow(feed: FeedResult) {
-        if (_show.value.podcast?.sameShow(feed.podcast) != true) return
-        _show.value = ShowUiState(
-            podcast = feed.podcast,
-            episodes = feed.episodes,
-            loaded = true,
-        )
-    }
-
-    fun refreshShow() {
-        val current = _show.value
-        val podcast = current.podcast ?: return
-        showJob?.cancel()
-        _show.update {
-            it.copy(
-                loading = it.episodes.isEmpty(),
-                refreshing = it.episodes.isNotEmpty(),
-                error = null,
-            )
-        }
-        fetchShow(podcast)
-    }
-
-    /** Restores the show screen after process death, when only its id was saved. */
-    fun ensureShow(id: String) {
-        if (_show.value.podcast?.id == id) return
+    fun refreshShow(id: String) {
+        if (_shows.value[id]?.loading == true) return
+        _shows.update { it + (id to LoadState(loading = true)) }
         viewModelScope.launch {
             repository.load()
-            if (_show.value.podcast?.id == id) return@launch
-            val saved = stored.value
-            val subscription = saved.subscriptions.firstOrNull { it.id == id }
-            val cachedShow = saved.podcastCache[id]
-            val known = cachedShow ?: subscription
-            if (known != null) {
-                openPodcast(known)
-                return@launch
-            }
-            val cached = saved.episodesByPodcast[id].orEmpty()
-            val downloaded = saved.downloads.firstOrNull { it.episode.podcastId == id }?.episode
-            val first = cached.firstOrNull() ?: downloaded
-            if (first != null) {
-                _show.value = ShowUiState(
-                    podcast = Podcast(
-                        id = id,
-                        title = first.podcastTitle,
-                        artworkUrl = first.podcastArtworkUrl,
-                        feedUrl = "",
-                    ),
-                    episodes = cached.ifEmpty { listOf(first) },
-                    loaded = true,
-                )
+            val show = showById(id)
+            val error = if (show == null) {
+                getApplication<Application>().getString(R.string.show_not_saved)
             } else {
-                _events.send(AppEvent.Back)
+                errorOf { repository.refreshShow(show) }
             }
+            _shows.update { it + (id to LoadState(error = error)) }
         }
     }
 
     fun toggleSubscription(podcast: Podcast) {
-        viewModelScope.launch {
-            if (repository.isSubscribed(podcast)) {
-                repository.unsubscribe(podcast)
-                return@launch
-            }
-            repository.subscribe(podcast)
-            val result = resultOf { repository.fetchAndSaveFeed(podcast) }
-            result.onSuccess { feed -> updateOpenShow(feed) }
+        if (stored.value.subscriptions.any { it.sameShow(podcast) }) {
+            repository.edit { it.unsubscribed(podcast) }
+            return
         }
+        repository.edit { it.subscribed(podcast, System.currentTimeMillis()) }
+        // Its episodes are wanted on Home straight away.
+        viewModelScope.launch { errorOf { repository.refreshShow(podcast) } }
     }
 
-    fun refreshSubscriptions() {
-        if (refreshJob?.isActive == true) return
+    fun refreshSubscriptions(quietly: Boolean = false) {
+        if (_refreshing.value) return
         if (stored.value.subscriptions.isEmpty()) return
-
-        refreshJob = viewModelScope.launch {
-            _refreshingSubscriptions.value = true
+        _refreshing.value = true
+        viewModelScope.launch {
             try {
-                repository.refreshSubscribedFeeds { feed -> updateOpenShow(feed) }
+                val result = repository.refreshSubscriptions()
+                when {
+                    quietly || result.failed == 0 -> Unit
+                    result.updated == 0 -> message(R.string.refresh_failed)
+                    else -> message(R.string.refresh_partly_failed)
+                }
             } finally {
-                _refreshingSubscriptions.value = false
+                _refreshing.value = false
             }
         }
     }
 
     // ---- Playback ----
 
-    /** Shows an episode in the player without starting audio. */
-    fun openEpisode(episode: Episode) {
-        val current = _nowPlaying.value
-        val player = controller.state.value
-        if (current?.id == episode.id && (player.mediaId == episode.id || player.mediaId == null)) {
+    /** Plays [episode] from where it was left, or pauses it when it's the one playing. */
+    fun play(episode: Episode) {
+        if (player.value.current?.episodeId == episode.id) {
+            controller.togglePlayback()
             return
         }
-        controller.clear()
-        _nowPlaying.value = episode
-    }
-
-    fun playEpisode(episode: Episode) {
-        val current = _nowPlaying.value
-        val player = controller.state.value
-        if (current?.id == episode.id && player.connected && player.mediaId == episode.id) {
-            togglePlayPause()
-            return
-        }
-
-        val saved = stored.value
-        val startAt = startPositionFor(episode, saved)
-        val localPath = downloadedPath(episode)
-
-        _nowPlaying.value = episode
-        controller.play(episode, localPath, startAt, saved.settings.speed)
         viewModelScope.launch {
-            repository.saveProgress(
-                episodeId = episode.id,
-                positionMs = startAt,
-                at = System.currentTimeMillis(),
-                played = false,
-            )
-        }
-    }
-
-    fun togglePlayPause() {
-        val episode = _nowPlaying.value ?: return
-        val player = controller.state.value
-        if (player.mediaId != episode.id) {
-            playEpisode(episode)
-            return
-        }
-        if (player.ended) {
-            viewModelScope.launch {
-                repository.saveProgress(episode.id, 0L, System.currentTimeMillis(), played = false)
+            repository.load()
+            val saved = stored.value
+            val start = saved.startPositionOf(episode)
+            repository.edit {
+                it.withRecent(episode).withProgress(episode.id, start, System.currentTimeMillis(), played = false)
             }
-        }
-        controller.togglePlayback()
-    }
-
-    fun seekTo(positionMs: Long) {
-        controller.seekTo(positionMs)
-        val episode = _nowPlaying.value ?: return
-        viewModelScope.launch {
-            repository.saveProgress(episode.id, positionMs, System.currentTimeMillis())
+            controller.play(episode, repository.downloads.fileFor(episode.id), start, saved.settings.speed)
         }
     }
 
-    fun seekBy(deltaMs: Long) {
-        controller.seekBy(deltaMs)
-        val episode = _nowPlaying.value ?: return
-        val state = controller.state.value
-        val target = (state.positionMs + deltaMs).coerceAtLeast(0L)
-            .let { if (state.durationMs > 0L) it.coerceAtMost(state.durationMs) else it }
-        viewModelScope.launch {
-            repository.saveProgress(episode.id, target, System.currentTimeMillis())
-        }
-    }
+    fun playNext(episode: Episode) = enqueue(episode, next = true)
 
-    /** Tries the current episode again after a playback error. */
-    fun retryPlayback() {
-        val episode = _nowPlaying.value ?: return
+    fun addToQueue(episode: Episode) = enqueue(episode, next = false)
+
+    private fun enqueue(episode: Episode, next: Boolean) {
         val saved = stored.value
-        val startAt = saved.positions[episode.id] ?: 0L
-        controller.play(episode, downloadedPath(episode), startAt, saved.settings.speed)
+        controller.enqueue(
+            episode,
+            repository.downloads.fileFor(episode.id),
+            saved.startPositionOf(episode),
+            saved.settings.speed,
+            next,
+        )
+        message(if (next) R.string.queued_next else R.string.queued_last)
     }
 
-    private fun downloadedPath(episode: Episode): String? {
-        val uiState = _downloadUi.value[episode.id]?.state
-        if (uiState != null && uiState != DownloadState.Completed) return null
-        val record = stored.value.downloads.firstOrNull { it.episode.id == episode.id } ?: return null
-        return record.localPath.takeIf { downloadFileExists(record) }
+    fun playFromQueue(item: QueueItem) {
+        val saved = stored.value
+        controller.playFromQueue(item, saved.findEpisode(item.episodeId)?.let(saved::startPositionOf) ?: 0L)
     }
 
-    private fun downloadFileExists(record: DownloadRecord): Boolean =
-        File(record.localPath).let { it.isFile && it.length() > 0L }
+    fun removeFromQueue(item: QueueItem) = controller.removeFromQueue(item)
+
+    fun togglePlayback() = controller.togglePlayback()
+
+    fun seekTo(positionMs: Long) = controller.seekTo(positionMs)
+
+    fun skipBack() = controller.seekBy(-stored.value.settings.skipBackSeconds * 1_000L)
+
+    fun skipForward() = controller.seekBy(stored.value.settings.skipForwardSeconds * 1_000L)
 
     fun setPlaybackSpeed(speed: Float) {
-        val normalized = PLAYBACK_SPEEDS.minByOrNull { abs(it - speed) } ?: 1f
-        controller.setSpeed(normalized)
-        viewModelScope.launch {
-            repository.updateSettings { it.copy(speed = normalized) }
-        }
+        controller.setSpeed(speed)
+        updateSettings { it.copy(speed = speed) }
     }
 
     fun cyclePlaybackSpeed() {
-        val state = controller.state.value
-        val current = if (state.mediaId != null) state.speed else stored.value.settings.speed
-        val index = PLAYBACK_SPEEDS.indexOfFirst { abs(it - current) < 0.01f }.coerceAtLeast(0)
+        val current = player.value.speed
+        val index = PLAYBACK_SPEEDS.indexOfFirst { abs(it - current) < 0.01f }
         setPlaybackSpeed(PLAYBACK_SPEEDS[(index + 1) % PLAYBACK_SPEEDS.size])
     }
 
     fun togglePlayed(episode: Episode) {
-        val played = episode.id in stored.value.playedIds
-        val at = System.currentTimeMillis()
-        viewModelScope.launch {
-            if (played) {
-                repository.saveProgress(episode.id, 0L, at, played = false)
-                if (_nowPlaying.value?.id == episode.id) {
-                    controller.pause()
-                    controller.seekTo(0L)
-                }
-            } else {
-                repository.saveProgress(episode.id, episode.durationMs, at, played = true)
-                if (_nowPlaying.value?.id == episode.id) {
-                    controller.pause()
-                    controller.seekTo(episode.durationMs)
-                }
-            }
-        }
-    }
-
-    private fun onEpisodeEnded(episodeId: String) {
-        val episode = _nowPlaying.value?.takeIf { it.id == episodeId }
-        val duration = controller.state.value.durationMs.takeIf { it > 0L }
-            ?: episode?.durationMs
-            ?: 0L
-        viewModelScope.launch {
-            repository.saveProgress(
-                episodeId = episodeId,
-                positionMs = duration,
-                at = System.currentTimeMillis(),
-                played = true,
-            )
-        }
-    }
-
-    private fun startProgressSaver() {
-        viewModelScope.launch {
-            var lastSavedAt = 0L
-            var wasPlaying = false
-            var lastMediaId: String? = null
-            controller.state.collect { state ->
-                val episode = _nowPlaying.value
-                val mediaId = state.mediaId
-                val now = System.currentTimeMillis()
-                if (episode != null && mediaId == episode.id && !state.ended) {
-                    val shouldSave = state.isPlaying &&
-                        (!wasPlaying || now - lastSavedAt >= 5_000L) ||
-                        (!state.isPlaying && wasPlaying)
-                    if (shouldSave) {
-                        lastSavedAt = now
-                        repository.saveProgress(episode.id, state.positionMs, now)
-                    }
-                    wasPlaying = state.isPlaying
-                    lastMediaId = mediaId
-                } else {
-                    if (mediaId != lastMediaId) {
-                        wasPlaying = false
-                        lastMediaId = mediaId
-                    }
-                    if (state.ended) wasPlaying = false
-                }
-            }
+        val played = episode.id !in stored.value.playedIds
+        val loaded = player.value.current?.episodeId == episode.id
+        if (loaded) controller.pause()
+        if (loaded && !played) controller.seekTo(0L)
+        repository.edit { state ->
+            val position = if (played) state.positions[episode.id] ?: 0L else 0L
+            state.withProgress(episode.id, position, System.currentTimeMillis(), played)
         }
     }
 
     // ---- Downloads ----
 
-    fun handleDownloadAction(episode: Episode) {
-        when (_downloadUi.value[episode.id]?.state) {
-            null -> {
-                val record = stored.value.downloads.firstOrNull { it.episode.id == episode.id }
-                if (record != null) {
-                    viewModelScope.launch { syncOne(record) }
-                } else {
-                    downloadEpisode(episode)
-                }
-            }
+    fun download(episode: Episode) = repository.downloads.start(episode)
 
-            DownloadState.Failed -> retryDownload(episode)
-            DownloadState.Queued, DownloadState.Downloading -> removeDownload(episode.id)
-            DownloadState.Completed -> Unit
-        }
-    }
-
-    fun downloadEpisode(episode: Episode) {
-        if (repository.state.value.downloads.any { it.episode.id == episode.id }) return
-        val wifiOnly = stored.value.settings.wifiOnlyDownloads
-        viewModelScope.launch {
-            val result = resultOf { repository.enqueueDownload(episode, wifiOnly) }
-            result.onSuccess {
-                _downloadUi.update { current ->
-                    current + (episode.id to DownloadProgress(DownloadState.Queued, null, 0L))
-                }
-            }.onFailure { error ->
-                _downloadUi.update { current ->
-                    current + (episode.id to DownloadProgress(
-                        DownloadState.Failed, null, 0L, friendlyError(error),
-                    ))
-                }
-            }
-        }
-    }
-
-    fun retryDownload(episode: Episode) {
-        viewModelScope.launch {
-            repository.removeDownload(episode.id)
-            _downloadUi.update { it - episode.id }
-            downloadEpisode(episode)
-        }
-    }
-
-    fun removeDownload(episodeId: String) {
-        viewModelScope.launch {
-            repository.removeDownload(episodeId)
-            _downloadUi.update { it - episodeId }
-        }
-    }
-
-    private fun startDownloadPoller() {
-        viewModelScope.launch {
-            while (isActive) {
-                val records = repository.state.value.downloads
-                val current = _downloadUi.value
-                val pending = records.filter { record ->
-                    val state = current[record.episode.id]
-                    state == null ||
-                        state.state == DownloadState.Queued ||
-                        state.state == DownloadState.Downloading ||
-                        (state.state == DownloadState.Completed && !downloadFileExists(record))
-                }
-                if (pending.isNotEmpty()) {
-                    coroutineScope {
-                        pending.map { record -> async { syncOne(record) } }.awaitAll()
-                    }
-                }
-                // Drop UI rows for records that no longer exist, but keep failed rows so the
-                // Retry button and its message stay visible until the user acts on them.
-                val ids = records.map { it.episode.id }.toSet()
-                val stale = current.keys - ids
-                if (stale.isNotEmpty()) {
-                    _downloadUi.update { map ->
-                        map.filterKeys { key -> key in ids || map[key]?.state == DownloadState.Failed }
-                    }
-                }
-                delay(900)
-            }
-        }
-    }
-
-    private suspend fun syncOne(record: DownloadRecord) {
-        val progress = resultOf { repository.syncDownload(record) }.getOrElse { error ->
-            DownloadProgress(DownloadState.Failed, null, 0L, friendlyError(error))
-        }
-        _downloadUi.update { current -> current + (record.episode.id to progress) }
+    fun removeDownload(episode: Episode) {
+        controller.streamInstead(episode)
+        repository.downloads.remove(episode.id)
     }
 
     // ---- Settings ----
@@ -683,9 +378,6 @@ class PodcastViewModel(application: Application) : AndroidViewModel(application)
 
     fun setSkipForward(seconds: Int) = updateSettings { it.copy(skipForwardSeconds = seconds) }
 
-    fun setPlayButtonOnCards(enabled: Boolean) =
-        updateSettings { it.copy(playButtonOnCards = enabled) }
-
     fun setWifiOnly(wifiOnly: Boolean) = updateSettings { it.copy(wifiOnlyDownloads = wifiOnly) }
 
     fun setRefreshOnOpen(enabled: Boolean) = updateSettings { it.copy(refreshOnOpen = enabled) }
@@ -697,27 +389,25 @@ class PodcastViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private suspend fun <T> resultOf(block: suspend () -> T): Result<T> = try {
-        withContext(Dispatchers.IO) { Result.success(block()) }
+    /** Saves the listener's Podcast Index key, or removes it when both are blank. */
+    fun setDirectoryKey(key: String, secret: String) {
+        // Explore changes between searches and charts, so its rows load again.
+        loadedTopics.clear()
+        updateSettings { it.copy(directoryKey = key.trim(), directorySecret = secret.trim()) }
+    }
+
+    /** Runs [block] and returns what went wrong in words, or null when nothing did. */
+    private suspend fun errorOf(block: suspend () -> Unit): String? = try {
+        block()
+        null
     } catch (error: CancellationException) {
         throw error
     } catch (error: Exception) {
-        Result.failure(error)
+        friendlyError(error)
     }
 
     override fun onCleared() {
         controller.release()
         super.onCleared()
-    }
-}
-
-/** Where playback should start: the saved position, or the beginning after it was played. */
-private fun startPositionFor(episode: Episode, saved: StoredState): Long {
-    val savedPosition = saved.positions[episode.id] ?: 0L
-    val duration = episode.durationMs
-    return if (episode.id in saved.playedIds || (duration > 0L && savedPosition >= duration * 0.98)) {
-        0L
-    } else {
-        savedPosition
     }
 }

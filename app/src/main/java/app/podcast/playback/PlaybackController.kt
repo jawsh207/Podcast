@@ -13,137 +13,201 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import app.podcast.data.Episode
+import app.podcast.data.displayArtworkUrl
+import com.google.common.util.concurrent.ListenableFuture
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import java.io.File
 
-/** A snapshot of the player, readable by Compose. */
+/** Why an episode won't play. */
+enum class PlaybackProblem { Offline, Refused, Unplayable, NotConnected }
+
+/** One episode in the queue. */
+data class QueueItem(val index: Int, val episodeId: String, val title: String, val show: String, val artworkUrl: String)
+
+/** What the player is doing. The position is separate, since it changes all the time. */
 data class ControllerState(
-    val connected: Boolean = false,
-    val mediaId: String? = null,
+    val current: QueueItem? = null,
+    /** True while the player means to play, including while it's still loading. */
+    val wantsToPlay: Boolean = false,
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
-    val positionMs: Long = 0L,
-    val durationMs: Long = 0L,
     val speed: Float = 1f,
-    val ended: Boolean = false,
-    val error: String? = null,
+    val problem: PlaybackProblem? = null,
+    /** The episodes after the current one. */
+    val upNext: List<QueueItem> = emptyList(),
 )
 
+/** How far into the current episode playback is; the length is 0 until it's known. */
+data class PlaybackPosition(val positionMs: Long = 0L, val durationMs: Long = 0L)
+
 /**
- * Connects the UI to [PlaybackService] through a MediaController.
- * The service keeps playing when the activity goes away.
+ * Connects the screens to [PlaybackService]. The service keeps playing when the app goes away, and
+ * the connection is made again when it's needed after the service has stopped.
  */
-class PlaybackController(
-    context: Context,
-    private val scope: CoroutineScope,
-    private val onEnded: (String) -> Unit,
-) {
+class PlaybackController(context: Context, scope: CoroutineScope) {
     private val appContext = context.applicationContext
-    private val mainExecutor = ContextCompat.getMainExecutor(appContext)
     private val _state = MutableStateFlow(ControllerState())
     val state: StateFlow<ControllerState> = _state.asStateFlow()
 
+    private val _position = MutableStateFlow(PlaybackPosition())
+    val position: StateFlow<PlaybackPosition> = _position.asStateFlow()
+
     private var controller: MediaController? = null
-    private var future: com.google.common.util.concurrent.ListenableFuture<MediaController>? = null
-    private var pendingAction: (MediaController.() -> Unit)? = null
+    private var connecting: ListenableFuture<MediaController>? = null
+
+    /** What to do once connected, in order. */
+    private val waiting = ArrayDeque<(MediaController) -> Unit>()
 
     private val listener = object : Player.Listener {
-        override fun onEvents(player: Player, events: Player.Events) {
-            publish(player)
-        }
-
-        override fun onPlaybackStateChanged(playbackState: Int) {
-            if (playbackState == Player.STATE_ENDED) {
-                controller?.currentMediaItem?.mediaId?.let(onEnded)
-            }
-        }
-
-        override fun onPlayerError(error: PlaybackException) {
-            _state.update {
-                it.copy(error = error.message ?: "Playback failed. Check your connection and try again.")
-            }
-        }
+        override fun onEvents(player: Player, events: Player.Events) = publish(player)
     }
 
     init {
-        val token = SessionToken(appContext, ComponentName(appContext, PlaybackService::class.java))
-        val connection = MediaController.Builder(appContext, token).buildAsync()
-        future = connection
-        connection.addListener({
-            try {
-                val connected = connection.get()
-                controller = connected
-                connected.addListener(listener)
-                _state.update { it.copy(connected = true, error = null) }
-                pendingAction?.invoke(connected)
-                pendingAction = null
-                publish(connected)
-            } catch (error: Exception) {
-                _state.update {
-                    it.copy(error = error.message ?: "Could not connect to playback.")
+        connect()
+        scope.launch {
+            state.map { it.isPlaying }.distinctUntilChanged().collectLatest { playing ->
+                while (playing) {
+                    controller?.let(::publishPosition)
+                    delay(500)
                 }
             }
-        }, mainExecutor)
-
-        // Keep the position fresh while audio plays.
-        scope.launch {
-            while (isActive) {
-                val active = controller
-                if (active != null && _state.value.isPlaying) publish(active)
-                delay(500)
-            }
         }
     }
 
-    fun play(episode: Episode, localPath: String?, startPositionMs: Long, speed: Float) {
-        val action: MediaController.() -> Unit = {
-            val localFile = localPath?.let(::File)
-            val uri = if (localFile != null && localFile.exists()) {
-                Uri.fromFile(localFile)
-            } else {
-                episode.audioUrl.toUri()
-            }
-            val artwork = episode.artworkUrl.ifBlank { episode.podcastArtworkUrl }
-            val item = MediaItem.Builder()
-                .setMediaId(episode.id)
-                .setUri(uri)
-                .setMediaMetadata(
-                    MediaMetadata.Builder()
-                        .setTitle(episode.title)
-                        .setArtist(episode.podcastTitle)
-                        .setArtworkUri(artwork.takeIf { it.isNotBlank() }?.toUri())
-                        .build(),
-                )
-                .build()
-            _state.update { it.copy(error = null) }
-            setMediaItem(item, startPositionMs.coerceAtLeast(0L))
-            prepare()
-            setPlaybackSpeed(speed)
-            play()
-        }
+    private fun connect() {
+        if (connecting != null) return
+        val token = SessionToken(appContext, ComponentName(appContext, PlaybackService::class.java))
+        val future = MediaController.Builder(appContext, token)
+            .setListener(
+                object : MediaController.Listener {
+                    override fun onDisconnected(controller: MediaController) = disconnected()
+                },
+            )
+            .buildAsync()
+        connecting = future
+        future.addListener(
+            {
+                if (connecting !== future) return@addListener
+                val connected = runCatching { future.get() }.getOrNull()
+                if (connected == null) {
+                    connecting = null
+                    if (waiting.isNotEmpty()) _state.value = _state.value.copy(problem = PlaybackProblem.NotConnected)
+                    waiting.clear()
+                    return@addListener
+                }
+                controller = connected
+                connected.addListener(listener)
+                while (waiting.isNotEmpty()) waiting.removeFirst()(connected)
+                publish(connected)
+            },
+            ContextCompat.getMainExecutor(appContext),
+        )
+    }
+
+    private fun disconnected() {
+        controller = null
+        connecting = null
+        _state.value = ControllerState()
+        _position.value = PlaybackPosition()
+    }
+
+    private fun withController(action: (MediaController) -> Unit) {
         val connected = controller
-        if (connected != null) connected.action() else pendingAction = action
+        if (connected != null) {
+            action(connected)
+        } else {
+            waiting.addLast(action)
+            connect()
+        }
     }
 
-    fun togglePlayback() {
-        val active = controller ?: return
-        when {
-            active.playbackState == Player.STATE_ENDED -> {
-                active.seekTo(0L)
-                active.play()
+    /** Plays [episode] now. The episode it replaces leaves the queue; the ones after it stay. */
+    fun play(episode: Episode, file: File?, startPositionMs: Long, speed: Float) = withController { player ->
+        val item = mediaItem(episode, file)
+        val replaced = player.currentMediaItemIndex
+        if (player.mediaItemCount == 0) {
+            player.setMediaItem(item, startPositionMs)
+        } else {
+            player.addMediaItem(replaced + 1, item)
+            player.seekTo(replaced + 1, startPositionMs)
+            player.removeMediaItems(0, replaced + 1)
+            for (index in player.mediaItemCount - 1 downTo 1) {
+                if (player.getMediaItemAt(index).mediaId == episode.id) player.removeMediaItem(index)
             }
+        }
+        player.setPlaybackSpeed(speed)
+        player.prepare()
+        player.play()
+    }
 
-            active.isPlaying -> active.pause()
+    /** Puts [episode] right after the current one, or at the end of the queue. */
+    fun enqueue(episode: Episode, file: File?, startPositionMs: Long, speed: Float, next: Boolean) = withController { player ->
+        if (player.mediaItemCount == 0) {
+            // Nothing to wait behind: it becomes the current episode, ready to play.
+            player.setMediaItem(mediaItem(episode, file), startPositionMs)
+            player.setPlaybackSpeed(speed)
+            player.prepare()
+            return@withController
+        }
+        for (index in player.mediaItemCount - 1 downTo 0) {
+            if (index == player.currentMediaItemIndex) continue
+            if (player.getMediaItemAt(index).mediaId == episode.id) player.removeMediaItem(index)
+        }
+        val item = mediaItem(episode, file)
+        if (next) {
+            player.addMediaItem(player.currentMediaItemIndex + 1, item)
+        } else {
+            player.addMediaItem(item)
+        }
+    }
+
+    /** Jumps to an episode further on in the queue. */
+    fun playFromQueue(item: QueueItem, startPositionMs: Long) = withController { player ->
+        val index = indexOf(player, item) ?: return@withController
+        player.seekTo(index, startPositionMs)
+        player.prepare()
+        player.play()
+    }
+
+    fun removeFromQueue(item: QueueItem) = withController { player ->
+        indexOf(player, item)?.let(player::removeMediaItem)
+    }
+
+    private fun indexOf(player: Player, item: QueueItem): Int? =
+        (0 until player.mediaItemCount).firstOrNull { player.getMediaItemAt(it).mediaId == item.episodeId }
+
+    /** Moves the current episode from its file to the internet, when the file is about to go. */
+    fun streamInstead(episode: Episode) {
+        val player = controller ?: return
+        val index = (0 until player.mediaItemCount).firstOrNull { player.getMediaItemAt(it).mediaId == episode.id } ?: return
+        val position = player.currentPosition
+        val current = index == player.currentMediaItemIndex
+        player.replaceMediaItem(index, mediaItem(episode, null))
+        if (current) player.seekTo(index, position)
+    }
+
+    fun togglePlayback() = withController { player ->
+        when {
+            player.playerError != null -> {
+                player.prepare()
+                player.play()
+            }
+            player.playbackState == Player.STATE_ENDED -> {
+                player.seekTo(0L)
+                player.play()
+            }
+            player.playWhenReady -> player.pause()
             else -> {
-                if (active.playbackState == Player.STATE_IDLE) active.prepare()
-                active.play()
+                if (player.playbackState == Player.STATE_IDLE) player.prepare()
+                player.play()
             }
         }
     }
@@ -152,25 +216,16 @@ class PlaybackController(
         controller?.pause()
     }
 
-    /** Stops playback and removes the current item, so another episode can open paused. */
-    fun clear() {
-        val action: MediaController.() -> Unit = {
-            pause()
-            clearMediaItems()
-        }
-        val connected = controller
-        if (connected != null) connected.action() else pendingAction = action
-    }
-
     fun seekTo(positionMs: Long) {
-        controller?.seekTo(positionMs.coerceAtLeast(0L))
+        val player = controller ?: return
+        player.seekTo(positionMs.coerceAtLeast(0L))
+        publishPosition(player)
     }
 
     fun seekBy(deltaMs: Long) {
-        val active = controller ?: return
-        val target = (active.currentPosition + deltaMs).coerceAtLeast(0L)
-        val duration = active.duration
-        active.seekTo(if (duration != C.TIME_UNSET && duration > 0L) minOf(target, duration) else target)
+        val player = controller ?: return
+        val length = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: Long.MAX_VALUE
+        seekTo((player.currentPosition + deltaMs).coerceIn(0L, length))
     }
 
     fun setSpeed(speed: Float) {
@@ -178,32 +233,62 @@ class PlaybackController(
     }
 
     fun release() {
+        waiting.clear()
         controller?.removeListener(listener)
-        controller?.release()
-        future?.let { MediaController.releaseFuture(it) }
         controller = null
-        future = null
-        pendingAction = null
+        connecting?.let { MediaController.releaseFuture(it) }
+        connecting = null
     }
 
+    private fun mediaItem(episode: Episode, file: File?): MediaItem =
+        MediaItem.Builder()
+            .setMediaId(episode.id)
+            .setUri(if (file != null) Uri.fromFile(file) else episode.audioUrl.toUri())
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(episode.title)
+                    .setArtist(episode.podcastTitle)
+                    .setArtworkUri(episode.displayArtworkUrl.takeIf { it.isNotBlank() }?.toUri())
+                    .build(),
+            )
+            .build()
+
     private fun publish(player: Player) {
+        val index = player.currentMediaItemIndex
+        _state.value = ControllerState(
+            current = player.currentMediaItem?.let { queueItem(index, it) },
+            wantsToPlay = player.playWhenReady && player.playerError == null &&
+                player.playbackState != Player.STATE_ENDED,
+            isPlaying = player.isPlaying,
+            isBuffering = player.playbackState == Player.STATE_BUFFERING,
+            speed = player.playbackParameters.speed,
+            problem = player.playerError?.let(::problemOf),
+            upNext = (index + 1 until player.mediaItemCount).map { queueItem(it, player.getMediaItemAt(it)) },
+        )
+        publishPosition(player)
+    }
+
+    private fun publishPosition(player: Player) {
         val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
         val position = player.currentPosition.coerceAtLeast(0L)
-        _state.update { current ->
-            current.copy(
-                mediaId = player.currentMediaItem?.mediaId,
-                isPlaying = player.isPlaying,
-                isBuffering = player.playbackState == Player.STATE_BUFFERING,
-                positionMs = if (duration > 0L) position.coerceAtMost(duration) else position,
-                durationMs = duration,
-                speed = player.playbackParameters.speed,
-                ended = player.playbackState == Player.STATE_ENDED,
-                error = if (player.playerError != null) {
-                    player.playerError?.message ?: current.error
-                } else {
-                    null
-                },
-            )
-        }
+        _position.value = PlaybackPosition(if (duration > 0L) position.coerceAtMost(duration) else position, duration)
+    }
+
+    private fun queueItem(index: Int, item: MediaItem) = QueueItem(
+        index = index,
+        episodeId = item.mediaId,
+        title = item.mediaMetadata.title?.toString().orEmpty(),
+        show = item.mediaMetadata.artist?.toString().orEmpty(),
+        artworkUrl = item.mediaMetadata.artworkUri?.toString().orEmpty(),
+    )
+
+    private fun problemOf(error: PlaybackException): PlaybackProblem = when (error.errorCode) {
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+        -> PlaybackProblem.Offline
+        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+        PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND,
+        -> PlaybackProblem.Refused
+        else -> PlaybackProblem.Unplayable
     }
 }

@@ -21,14 +21,70 @@ fun sha256(text: String): String {
     }
 }
 
+private val LINK = Regex("(?i)^(https?)://([^/?#]+)([^\\r\\n]*)$")
+private val HOST = Regex("^(\\[[0-9a-fA-F:.]+]|[\\p{L}\\p{N}._-]+)(:\\d{1,5})?$")
+
 /** True when the text is a full http(s) link with a host. */
 fun isFeedUrl(text: String): Boolean {
-    val trimmed = text.trim()
-    if (!trimmed.startsWith("http://", ignoreCase = true) &&
-        !trimmed.startsWith("https://", ignoreCase = true)
-    ) return false
-    return runCatching { !URI(trimmed).host.isNullOrBlank() }.getOrDefault(false)
+    val match = LINK.find(text.trim()) ?: return false
+    val host = match.groupValues[2].substringAfterLast('@')
+    return HOST.matches(host) && host.any { it.isLetterOrDigit() }
 }
+
+/**
+ * [raw] as a link that can be requested: spaces, brackets, pipes and other characters that feeds
+ * leave unescaped are percent-encoded, and everything already encoded is left alone. Null when it
+ * isn't an http(s) link at all.
+ */
+fun cleanMediaUrl(raw: String): String? {
+    val text = raw.trim()
+    if (!isFeedUrl(text)) return null
+    val match = LINK.find(text) ?: return null
+    val (scheme, host, rest) = match.destructured
+    val out = StringBuilder(text.length + 16).append(scheme.lowercase(Locale.US)).append("://").append(host)
+    var index = 0
+    while (index < rest.length) {
+        val codePoint = rest.codePointAt(index)
+        val length = Character.charCount(codePoint)
+        val char = rest[index]
+        when {
+            char == '%' && !isPercentCode(rest, index) -> out.append("%25")
+            codePoint <= 0x20 || codePoint >= 0x7F || char in "[]|{}^`\\\"<>" ->
+                rest.substring(index, index + length).toByteArray(Charsets.UTF_8).forEach { byte ->
+                    out.append('%').append(String.format(Locale.US, "%02X", byte.toInt() and 0xFF))
+                }
+            else -> out.append(char)
+        }
+        index += length
+    }
+    return out.toString()
+}
+
+private fun isPercentCode(text: String, index: Int): Boolean =
+    index + 2 < text.length && text[index + 1].isHexDigit() && text[index + 2].isHexDigit()
+
+private fun Char.isHexDigit(): Boolean = this in '0'..'9' || this in 'a'..'f' || this in 'A'..'F'
+
+/** A feed link reduced to what identifies the feed, so http/https and "www." variants match. */
+fun feedKey(url: String): String {
+    val text = url.trim()
+    val match = LINK.find(text) ?: return text
+    val host = match.groupValues[2].lowercase(Locale.US).removePrefix("www.")
+    return host + match.groupValues[3].substringBefore('#').trimEnd('/')
+}
+
+/**
+ * Where to start an episode: its saved position, or the beginning when it was played through or
+ * has only a few seconds left.
+ */
+fun startPosition(positionMs: Long, durationMs: Long, played: Boolean): Long = when {
+    played || positionMs <= 0L -> 0L
+    durationMs > 0L && positionMs in (durationMs - NEARLY_DONE_MS)..durationMs -> 0L
+    else -> positionMs
+}
+
+/** An episode with less than this left counts as finished. */
+const val NEARLY_DONE_MS = 10_000L
 
 /** "1 hr 5 min", "42 min", "Under 1 min", or empty when the duration is unknown. */
 fun formatDuration(ms: Long): String {
@@ -110,9 +166,13 @@ fun mimeTypeFor(ext: String): String = when (ext.lowercase(Locale.US)) {
     else -> "audio/mpeg"
 }
 
+/** Podcast Index turned down the key saved in Settings. */
+class DirectoryKeyException : java.io.IOException("Key not accepted")
+
 /** A short message that makes sense to a listener. */
 fun friendlyError(error: Throwable): String = when (error) {
     is UnknownHostException -> "No internet connection."
+    is DirectoryKeyException -> "Podcast Index did not accept your key. Check it in Settings."
     is SocketTimeoutException -> "The server took too long to answer."
     is ConnectException -> "Could not connect to the server."
     else -> error.message?.takeIf { it.isNotBlank() } ?: "Something went wrong."

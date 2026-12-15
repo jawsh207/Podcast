@@ -1,25 +1,33 @@
 package app.podcast.ui.search
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.RssFeed
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
@@ -27,6 +35,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
@@ -40,129 +49,180 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.podcast.R
-import app.podcast.data.Podcast
+import app.podcast.data.Followed
 import app.podcast.data.isFeedUrl
-import app.podcast.data.sameShow
 import app.podcast.ui.PodcastViewModel
+import app.podcast.ui.Screen
 import app.podcast.ui.components.EmptyState
 import app.podcast.ui.components.LoadingState
-import app.podcast.ui.components.PodcastRow
-import app.podcast.ui.components.SEGMENT_GAP
-import app.podcast.ui.components.segmentShape
+import app.podcast.ui.components.ShowRow
 import app.podcast.ui.theme.searchBar
 
 /**
- * Search podcasts in the public directory, or paste a direct RSS feed link. The search pill is
- * the same one used on Clock's search screen.
+ * Searches the open Podcast Index directory, or adds a pasted RSS feed link. Past searches show
+ * until something is typed.
  */
 @Composable
 fun SearchScreen(
     viewModel: PodcastViewModel,
     onBack: () -> Unit,
-    onOpenShow: (Podcast) -> Unit,
+    onOpen: (Screen) -> Unit,
+    miniPlayer: @Composable () -> Unit,
 ) {
     val state by viewModel.search.collectAsStateWithLifecycle()
     val stored by viewModel.stored.collectAsStateWithLifecycle()
+    val followed = remember(stored.subscriptions) { Followed(stored.subscriptions) }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    val focusManager = LocalFocusManager.current
+    // The keyboard opens with the screen, but not again when coming back to a list of results.
+    LaunchedEffect(Unit) { if (viewModel.search.value.query.isEmpty()) focus.requestFocus() }
 
     val query = state.query.trim()
-    val feedLink = isFeedUrl(query)
-
-    // The page colour, as in Clock: Surface also sets the text colour.
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.searchBar,
-                modifier = Modifier.fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp)
-                    .height(56.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack, modifier = Modifier.padding(start = 4.dp)) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back))
-                    }
-                    TextField(
-                        value = state.query,
-                        onValueChange = viewModel::search,
-                        placeholder = { Text(stringResource(R.string.search)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = Color.Transparent,
-                            unfocusedContainerColor = Color.Transparent,
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent,
-                        ),
-                        modifier = Modifier.weight(1f).focusRequester(focus),
-                    )
-                    if (state.query.isNotEmpty()) {
-                        IconButton(onClick = { viewModel.search("") }, modifier = Modifier.padding(end = 4.dp)) {
-                            Icon(Icons.Rounded.Close, stringResource(R.string.clear_search))
-                        }
-                    }
-                }
-            }
-
-            when {
-                query.isEmpty() -> Text(
-                    stringResource(R.string.search_hint),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-                )
-
-                feedLink -> FeedCard(
-                    url = query,
-                    adding = state.addingFeed,
-                    error = state.feedError,
-                    onAdd = { viewModel.addFeedFromUrl(query) },
-                )
-
-                state.loading -> LoadingState(stringResource(R.string.searching_podcasts))
-
-                state.error != null -> EmptyState(
-                    icon = Icons.Rounded.Search,
-                    title = stringResource(R.string.search_failed),
-                    body = state.error.orEmpty(),
-                    action = {
-                        Button(onClick = { viewModel.search(state.query) }) {
-                            Text(stringResource(R.string.retry))
-                        }
+    Scaffold(
+        topBar = {
+            Box(Modifier.background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
+                SearchField(
+                    text = state.query,
+                    onChange = viewModel::search,
+                    onSubmit = {
+                        focusManager.clearFocus()
+                        viewModel.rememberSearch()
                     },
+                    onBack = onBack,
+                    modifier = Modifier.focusRequester(focus),
                 )
-
-                state.hasSearched && state.results.isEmpty() -> EmptyState(
-                    icon = Icons.Rounded.Search,
-                    title = stringResource(R.string.no_results),
-                    body = stringResource(R.string.no_results_body),
-                )
-
-                else -> {
-                    Column(
-                        Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp),
-                    ) {
-                        state.results.forEachIndexed { index, podcast ->
-                            if (index > 0) Spacer(Modifier.height(SEGMENT_GAP))
-                            PodcastRow(
-                                podcast = podcast,
-                                subscribed = stored.subscriptions.any { it.sameShow(podcast) },
-                                shape = segmentShape(index, state.results.size),
-                                onClick = { onOpenShow(podcast) },
-                                onToggleSubscribe = { viewModel.toggleSubscription(podcast) },
-                            )
-                        }
-                        Spacer(Modifier.height(128.dp))
+            }
+        },
+        bottomBar = { Box(Modifier.navigationBarsPadding()) { miniPlayer() } },
+    ) { padding ->
+        LazyColumn(
+            Modifier.fillMaxSize().padding(padding).imePadding(),
+            contentPadding = PaddingValues(vertical = 8.dp),
+        ) {
+            when {
+                query.isEmpty() -> {
+                    item(key = "hint") {
+                        Text(
+                            stringResource(R.string.search_hint),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                        )
+                    }
+                    items(stored.searches, key = { "past:$it" }) { term ->
+                        PastSearch(
+                            term,
+                            onPick = {
+                                focusManager.clearFocus()
+                                viewModel.search(term)
+                            },
+                            onForget = { viewModel.forgetSearch(term) },
+                        )
                     }
                 }
+                isFeedUrl(query) -> item(key = "feed") {
+                    FeedCard(query, state.addingFeed, state.feedError, onAdd = { viewModel.addFeed(query) })
+                }
+                state.loading -> item(key = "loading") { LoadingState(stringResource(R.string.searching_podcasts)) }
+                state.error != null -> item(key = "error") {
+                    EmptyState(
+                        icon = Icons.Outlined.CloudOff,
+                        title = stringResource(R.string.search_failed),
+                        body = state.error.orEmpty(),
+                        action = {
+                            Button(onClick = { viewModel.search(state.query) }) {
+                                Text(stringResource(R.string.retry))
+                            }
+                        },
+                    )
+                }
+                state.hasSearched && state.results.isEmpty() -> item(key = "none") {
+                    EmptyState(
+                        icon = Icons.Rounded.Search,
+                        title = stringResource(R.string.no_results),
+                        body = stringResource(R.string.no_results_body),
+                    )
+                }
+                else -> items(state.results, key = { it.id }) { show ->
+                    ShowRow(
+                        show,
+                        followed = show in followed,
+                        onClick = {
+                            viewModel.rememberSearch()
+                            onOpen(Screen.Show(viewModel.openShow(show)))
+                        },
+                        onToggleFollow = { viewModel.toggleSubscription(show) },
+                    )
+                }
             }
+        }
+    }
+}
+
+/** The search pill as a text field, with Back at its start and a clear button at its end. */
+@Composable
+private fun SearchField(
+    text: String,
+    onChange: (String) -> Unit,
+    onSubmit: () -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier,
+) {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.searchBar,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).height(56.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack, modifier = Modifier.padding(start = 4.dp)) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back))
+            }
+            TextField(
+                value = text,
+                onValueChange = onChange,
+                placeholder = { Text(stringResource(R.string.search_podcasts)) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                ),
+                modifier = modifier.weight(1f),
+            )
+            if (text.isNotEmpty()) {
+                IconButton(onClick = { onChange("") }, modifier = Modifier.padding(end = 4.dp)) {
+                    Icon(Icons.Rounded.Close, stringResource(R.string.clear_search))
+                }
+            }
+        }
+    }
+}
+
+/** An earlier search, with a cross to forget it. */
+@Composable
+private fun PastSearch(term: String, onPick: () -> Unit, onForget: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onPick).padding(start = 24.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.History, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(16.dp))
+        Text(term, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        IconButton(onClick = onForget) {
+            Icon(
+                Icons.Rounded.Close,
+                stringResource(R.string.forget_search),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -174,7 +234,7 @@ private fun FeedCard(
     error: String?,
     onAdd: () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         Surface(
             onClick = { if (!adding) onAdd() },
             shape = RoundedCornerShape(24.dp),
@@ -229,6 +289,5 @@ private fun FeedCard(
                 modifier = Modifier.padding(start = 8.dp, top = 12.dp),
             )
         }
-        Spacer(Modifier.height(128.dp))
     }
 }

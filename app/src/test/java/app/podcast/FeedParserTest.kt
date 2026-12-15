@@ -3,6 +3,7 @@ package app.podcast
 import app.podcast.data.FeedParser
 import app.podcast.data.Podcast
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -91,6 +92,97 @@ class FeedParserTest {
             FeedParser.stripHtml("<p>Hello <b>world</b><br/>Next &amp; more</p><script>bad()</script>"),
         )
         assertEquals("Café", FeedParser.stripHtml("Caf&#233;"))
+    }
+
+    @Test
+    fun readsDatesFeedsGetSlightlyWrong() {
+        val noon = Instant.parse("2026-12-01T12:00:00Z").toEpochMilli()
+        listOf(
+            "Tue, 1 Dec 2026 07:00:00 EST",
+            "Tue, 01 Dec 2026 04:00:00 PST",
+            "Mon, 01 Dec 2026 12:00:00 +0000", // wrong weekday
+            "Tue, 1 December 2026 12:00:00 +00:00",
+            "Tue, 1 Dec 2026 12:00 GMT",
+            "1 Dec 2026 13:00:00 +0100",
+            "Tue, 01 Dec 26 12:00:00 Z",
+            "2026-12-01 12:00:00",
+            "2026-12-01T13:00:00+01:00",
+        ).forEach { assertEquals(it, noon, FeedParser.parseFeedDate(it)) }
+        assertEquals(
+            Instant.parse("2026-09-01T10:00:00Z").toEpochMilli(),
+            FeedParser.parseFeedDate("Tue, 01 Sept 2026 10:00:00 +0000"),
+        )
+        assertEquals(0L, FeedParser.parseFeedDate("Tue, 31 Feb 2026 10:00:00 GMT"))
+    }
+
+    private fun feed(items: String, extra: String = "") =
+        "<rss version=\"2.0\" xmlns:itunes=\"http://www.itunes.com/dtds/podcast-1.0.dtd\" " +
+            "xmlns:media=\"http://search.yahoo.com/mrss/\"><channel><title>T</title>$extra$items</channel></rss>"
+
+    private fun item(name: String, link: String = "https://e.com/$name.mp3", date: String = "", type: String = "audio/mpeg") =
+        "<item><title>$name</title><guid>$name</guid><pubDate>$date</pubDate>" +
+            "<enclosure url=\"$link\" type=\"$type\"/></item>"
+
+    private fun parse(xml: String) = FeedParser.parse(xml.toByteArray(), podcast)
+
+    @Test
+    fun keepsEpisodesWithUnescapedLinks() {
+        val feed = parse(feed(item("a", "https://e.com/ep 1[x].mp3") + item("b", "https://my_show.e.com/1.mp3")))!!
+        assertEquals(
+            listOf("https://e.com/ep%201%5Bx%5D.mp3", "https://my_show.e.com/1.mp3"),
+            feed.episodes.map { it.audioUrl },
+        )
+    }
+
+    @Test
+    fun acceptsBlankLinesBeforeTheXmlDeclaration() {
+        assertEquals(1, parse("\n  <?xml version=\"1.0\"?>" + feed(item("a")))!!.episodes.size)
+    }
+
+    @Test
+    fun undatedEpisodesKeepTheFeedsOrder() {
+        val feed = parse(feed(item("b") + item("c") + item("a") + item("new", date = "Tue, 1 Dec 2026 12:00:00 GMT")))!!
+        assertEquals(listOf("new", "b", "c", "a"), feed.episodes.map { it.title })
+    }
+
+    @Test
+    fun skipsPicturesAndPrefersTheShowsItunesArtwork() {
+        val art = "<image><url>https://e.com/small.png</url><title>Logo</title></image>" +
+            "<itunes:image href=\"https://e.com/big.jpg\"/>"
+        val feed = parse(feed(item("pic", "https://e.com/p.jpg", type = "image/jpeg") + item("a"), art))!!
+        assertEquals("https://e.com/big.jpg", feed.podcast.artworkUrl)
+        assertEquals("T", feed.podcast.title)
+        assertEquals(listOf("a"), feed.episodes.map { it.title })
+        val plain = parse(feed(item("a"), "<image><url>https://e.com/small.png</url></image>"))!!
+        assertEquals("https://e.com/small.png", plain.podcast.artworkUrl)
+    }
+
+    @Test
+    fun keepsTheNewestEpisodesOfALongOldestFirstFeed() {
+        val start = Instant.parse("2000-01-01T00:00:00Z")
+        val items = (0 until 2_000).joinToString("") { item("ep$it", date = start.plusSeconds(it * 86_400L).toString()) }
+        val feed = parse(feed(items))!!
+        assertEquals(150, feed.episodes.size)
+        assertEquals("ep1999", feed.episodes.first().title)
+        assertEquals("ep1850", feed.episodes.last().title)
+        assertFalse(feed.partial)
+    }
+
+    @Test
+    fun aFeedThatBreaksOffKeepsWhatWasRead() {
+        val feed = parse(feed(item("a") + item("b")).substringBefore("</channel>") + "<item><title>cut")!!
+        assertEquals(listOf("a", "b"), feed.episodes.map { it.title })
+        assertTrue(feed.partial)
+    }
+
+    @Test
+    fun readsAtomFeedsWithAudioLinks() {
+        val feed = parse(
+            "<feed xmlns=\"http://www.w3.org/2005/Atom\"><title>Atom show</title><entry><title>One</title><id>1</id>" +
+                "<updated>2026-12-01T12:00:00Z</updated><link rel=\"enclosure\" type=\"audio/mpeg\" href=\"https://e.com/1.mp3\"/></entry></feed>",
+        )!!
+        assertEquals("Atom show", feed.podcast.title)
+        assertEquals("https://e.com/1.mp3", feed.episodes.single().audioUrl)
     }
 
     private companion object {

@@ -1,120 +1,77 @@
 package app.podcast
 
+import app.podcast.data.DirectoryListing
 import app.podcast.data.DirectoryParser
-import app.podcast.data.isFeedUrl
+import app.podcast.data.Podcast
+import app.podcast.data.TOPICS
+import app.podcast.data.rankForTopic
+import app.podcast.data.sha1
+import app.podcast.data.topicNamed
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DirectoryParserTest {
     @Test
-    fun parsesSearchResultsAndSkipsEntriesWithoutFeeds() {
-        val shows = DirectoryParser.parseLookup(SEARCH_JSON)
-        assertEquals(2, shows.size)
-        assertEquals("itunes:123", shows[0].id)
-        assertEquals("Show One", shows[0].title)
-        assertEquals("Host One", shows[0].author)
-        assertEquals("https://example.com/one.jpg", shows[0].artworkUrl)
-        assertEquals("https://example.com/one.xml", shows[0].feedUrl)
-        assertEquals("Technology", shows[0].category)
-        assertEquals("Show Two", shows[1].title)
+    fun readsSearchResultsAndSkipsShowsWithoutFeeds() {
+        val found = DirectoryParser.parseSearch(
+            """{"resultCount":4,"results":[
+              {"collectionId":123,"collectionName":"Show One","artistName":"Host One",
+               "artworkUrl600":"https://example.com/one.jpg","feedUrl":"https://example.com/one.xml",
+               "primaryGenreName":"","genres":["TV & Film","Podcats"]},
+              {"collectionId":null,"trackName":"Show Two","artistName":null,
+               "artworkUrl100":"https://example.com/two.jpg","feedUrl":"https://example.com/two.xml"},
+              {"collectionId":789,"collectionName":"No Feed","artistName":"Nobody"},
+              {"collectionId":123,"collectionName":"Repeat","feedUrl":"https://example.com/other.xml"}
+            ]}""",
+        )
+        assertEquals(listOf("Show One", "Show Two"), found.map { it.podcast.title })
+        val first = found[0].podcast
+        assertEquals("itunes:123", first.id)
+        assertEquals("Host One", first.author)
+        assertEquals("https://example.com/one.jpg", first.artworkUrl)
+        assertEquals("TV & Film", first.category)
+        assertTrue(found[1].podcast.id.startsWith("feed:"))
+        assertEquals("", found[1].podcast.author)
     }
 
     @Test
-    fun joinsTopChartOrderWithLookupDetails() {
-        val top = DirectoryParser.parseTop(TOP_JSON)
-        assertEquals(listOf("itunes:1", "itunes:2"), top.map { it.id })
-        assertEquals(listOf("News", "Comedy"), top.map { it.category })
-
-        // The lookup lists id 1 before id 2, but the chart order (2 before 1) is reversed here
-        // on purpose: whatever the lookup order, enrichTop must keep the chart's order.
-        val shows = DirectoryParser.enrichTop(top, LOOKUP_JSON)
-        assertEquals(listOf("itunes:1", "itunes:2"), shows.map { it.id })
-        assertEquals("First Show", shows[0].title)
-        assertEquals("News", shows[0].category)
-        assertEquals("Second Show", shows[1].title)
-        assertEquals("Comedy", shows[1].category)
+    fun readsTrendingFeedsInOrderWithoutDeadOnes() {
+        val found = DirectoryParser.parseFeeds(
+            """{"status":"true","feeds":[
+              {"id":9,"url":"https://example.com/b.xml","title":"B","author":"Host B","image":"https://example.com/b.png",
+               "artwork":"","itunesId":null,"description":"<p>About B</p>","categories":{"55":"News","59":"Politics"}},
+              {"id":8,"url":"https://example.com/dead.xml","title":"Dead","dead":1},
+              {"id":7,"url":"https://example.com/a.xml","title":"A","itunesId":42,"categories":null}
+            ]}""",
+        )
+        assertEquals(listOf("B", "A"), found.map { it.podcast.title })
+        assertEquals("https://example.com/b.png", found[0].podcast.artworkUrl)
+        assertEquals("About B", found[0].podcast.description)
+        assertEquals(listOf("News", "Politics"), found[0].genres)
+        assertEquals("itunes:42", found[1].podcast.id)
     }
 
     @Test
-    fun validatesFeedLinks() {
-        assertTrue(isFeedUrl("https://example.com/feed.xml"))
-        assertTrue(isFeedUrl("http://example.com/rss"))
-        assertFalse(isFeedUrl("example.com/feed.xml"))
-        assertFalse(isFeedUrl("https://"))
-        assertFalse(isFeedUrl("not a link"))
+    fun answersWithoutResultsAreEmpty() {
+        assertTrue(DirectoryParser.parseSearch("{}").isEmpty())
+        assertTrue(DirectoryParser.parseFeeds("""{"status":"true","feeds":[]}""").isEmpty())
     }
 
-    private companion object {
-        const val SEARCH_JSON = """
-        {
-          "resultCount": 3,
-          "results": [
-            {
-              "collectionId": 123,
-              "collectionName": "Show One",
-              "artistName": "Host One",
-              "artworkUrl600": "https://example.com/one.jpg",
-              "feedUrl": "https://example.com/one.xml",
-              "primaryGenreName": "Technology"
-            },
-            {
-              "collectionId": 456,
-              "trackName": "Show Two",
-              "artistName": "Host Two",
-              "artworkUrl100": "https://example.com/two.jpg",
-              "feedUrl": "https://example.com/two.xml"
-            },
-            {
-              "collectionId": 789,
-              "collectionName": "No Feed",
-              "artistName": "Nobody"
-            }
-          ]
-        }
-        """
+    @Test
+    fun topicsPreferProperlyFiledShows() {
+        fun listing(name: String, vararg genres: String) =
+            DirectoryListing(Podcast(id = name, title = name, feedUrl = "https://e.com/$name"), genres.toList())
+        val health = topicNamed("Health & Fitness")!!
+        val few = listOf(listing("title only"), listing("filed", "Fitness"))
+        assertEquals(listOf("filed", "title only"), rankForTopic(health, few).map { it.title })
+        val many = few + (1..8).map { listing("more $it", "Health & Fitness") }
+        assertEquals(9, rankForTopic(health, many).size)
+        assertEquals(TOPICS.size, TOPICS.map { it.name }.toSet().size)
+    }
 
-        const val TOP_JSON = """
-        {
-          "feed": {
-            "results": [
-              { "id": "1", "name": "First Show", "genres": [{ "name": "News" }] },
-              { "id": "2", "name": "Second Show", "genres": [{ "name": "Comedy" }] }
-            ]
-          }
-        }
-        """
-
-        // Deliberately in a different order than the chart, to check that chart order wins.
-        const val LOOKUP_JSON = """
-        {
-          "resultCount": 3,
-          "results": [
-            {
-              "collectionId": 1,
-              "collectionName": "First Show",
-              "artistName": "Host A",
-              "artworkUrl600": "https://example.com/1.jpg",
-              "feedUrl": "https://example.com/1.xml",
-              "primaryGenreName": "News"
-            },
-            {
-              "collectionId": 2,
-              "collectionName": "Second Show",
-              "artistName": "Host B",
-              "artworkUrl600": "https://example.com/2.jpg",
-              "feedUrl": "https://example.com/2.xml",
-              "primaryGenreName": "Comedy"
-            },
-            {
-              "collectionId": 3,
-              "collectionName": "Not In Chart",
-              "artistName": "Host C",
-              "feedUrl": "https://example.com/3.xml"
-            }
-          ]
-        }
-        """
+    @Test
+    fun signsRequestsWithSha1() {
+        assertEquals("a9993e364706816aba3e25717850c26c9cd0d89d", sha1("abc"))
     }
 }

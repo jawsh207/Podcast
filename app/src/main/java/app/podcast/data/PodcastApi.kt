@@ -1,66 +1,80 @@
 package app.podcast.data
 
-import java.io.ByteArrayOutputStream
+import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.security.MessageDigest
+import java.util.Locale
+import java.util.zip.GZIPInputStream
 
-/** Talks to the public Apple Podcasts directory and to podcast RSS feeds. No API key is needed. */
+/**
+ * Reads the open Podcast Index directory and podcast RSS feeds. Searching needs no key. The
+ * trending charts need the listener's own free key: the index's terms don't allow one to be built
+ * into an open-source app.
+ */
 class PodcastApi {
-    private val http = HttpFetcher()
-
-    fun search(term: String): List<Podcast> {
-        val encoded = URLEncoder.encode(term.trim(), "UTF-8")
-        val url = "https://itunes.apple.com/search?media=podcast&entity=podcast&limit=50&country=us&term=$encoded"
-        val body = String(http.getBytes(url), Charsets.UTF_8)
-        return DirectoryParser.parseLookup(body)
+    /** Shows matching [term]. */
+    fun search(term: String): List<DirectoryListing> {
+        val url = "$DIRECTORY/search?term=${encode(term.trim())}"
+        return DirectoryParser.parseSearch(getText(url))
     }
 
-    fun topShows(): List<Podcast> {
-        val topBody = String(http.getBytes(TOP_SHOWS_URL), Charsets.UTF_8)
-        val top = DirectoryParser.parseTop(topBody)
-        if (top.isEmpty()) throw IOException(LOAD_SHOWS_ERROR)
-
-        val ids = top.map { it.id.removePrefix("itunes:") }.distinct().joinToString(",")
-        val lookupUrl = "https://itunes.apple.com/lookup?id=$ids&entity=podcast&country=us"
-        val lookupBody = String(http.getBytes(lookupUrl), Charsets.UTF_8)
-        val shows = DirectoryParser.enrichTop(top, lookupBody)
-        if (shows.isEmpty()) throw IOException(LOAD_SHOWS_ERROR)
-        return shows
-    }
-
-    fun fetchFeed(podcast: Podcast): FeedResult {
-        if (!isFeedUrl(podcast.feedUrl)) {
-            throw IllegalArgumentException("This show has no RSS feed link.")
-        }
-        val bytes = http.getBytes(podcast.feedUrl.trim())
-        return FeedParser.parse(bytes, podcast)
-            ?: throw IllegalArgumentException("This link is not a valid podcast feed.")
-    }
-
-    fun feedFromUrl(url: String, known: Podcast? = null): FeedResult {
-        val clean = url.trim()
-        if (!isFeedUrl(clean)) {
-            throw IllegalArgumentException("Enter a full RSS feed link that starts with http:// or https://.")
-        }
-        val podcast = known?.copy(feedUrl = clean) ?: Podcast(
-            id = "feed:" + sha256(clean).take(24),
-            title = clean,
-            feedUrl = clean,
+    /** What's trending now, overall or in [categories]. */
+    fun trending(key: String, secret: String, categories: List<String> = emptyList()): List<DirectoryListing> {
+        val language = Locale.getDefault().language.ifBlank { "en" }
+        val filter = if (categories.isEmpty()) "" else "&cat=" + encode(categories.joinToString(","))
+        val url = "$DIRECTORY/api/1.0/podcasts/trending?max=40&lang=${encode(language)}$filter"
+        val now = (System.currentTimeMillis() / 1000L).toString()
+        val headers = mapOf(
+            "X-Auth-Key" to key,
+            "X-Auth-Date" to now,
+            "Authorization" to sha1(key + secret + now),
         )
-        return fetchFeed(podcast)
+        return DirectoryParser.parseFeeds(getText(url, headers))
     }
+
+    /**
+     * Reads a show's feed. Returns null when the server says it hasn't changed since [stamp].
+     * The second value is the feed's new stamp, empty when only part of it could be read.
+     */
+    fun fetchFeed(podcast: Podcast, stamp: FeedStamp?): Pair<FeedResult, FeedStamp>? {
+        val link = cleanMediaUrl(podcast.feedUrl)
+            ?: throw IllegalArgumentException("This show has no RSS feed link.")
+        val headers = buildMap {
+            if (!stamp?.etag.isNullOrBlank()) put("If-None-Match", stamp!!.etag)
+            if (!stamp?.lastModified.isNullOrBlank()) put("If-Modified-Since", stamp!!.lastModified)
+        }
+        return request(link, headers) { connection, body ->
+            if (body == null) return@request null
+            val feed = FeedParser.parse(LimitedStream(body, MAX_FEED_BYTES), podcast)
+                ?: throw IllegalArgumentException("This link is not a valid podcast feed.")
+            val fresh = if (feed.partial) FeedStamp() else FeedStamp(
+                etag = connection.getHeaderField("ETag").orEmpty(),
+                lastModified = connection.getHeaderField("Last-Modified").orEmpty(),
+            )
+            feed to fresh
+        }
+    }
+
+    private fun getText(url: String, headers: Map<String, String> = emptyMap()): String =
+        request(url, headers) { _, body ->
+            LimitedStream(body ?: throw IOException("The directory sent nothing."), MAX_DIRECTORY_BYTES)
+                .readBytes().toString(Charsets.UTF_8)
+        }
+
+    private fun encode(text: String): String = URLEncoder.encode(text, "UTF-8")
 
     private companion object {
-        const val TOP_SHOWS_URL =
-            "https://rss.marketingtools.apple.com/api/v2/us/podcasts/top/25/podcasts.json"
-        const val LOAD_SHOWS_ERROR = "Could not load shows. Try again."
+        const val DIRECTORY = "https://api.podcastindex.org"
+        const val MAX_DIRECTORY_BYTES = 8L * 1024 * 1024
+        const val MAX_FEED_BYTES = 80L * 1024 * 1024
     }
 }
 
-internal const val HTTP_USER_AGENT = "Podcast/1.0 (Android)"
+internal const val HTTP_USER_AGENT = "Podcast/1.1 (Android; +https://github.com/jawsh207/Podcast)"
 internal const val HTTP_MAX_REDIRECTS = 12
 
 /** Shared timeout, redirect and header setup for directory, feed and download requests. */
@@ -72,51 +86,71 @@ internal fun HttpURLConnection.preparePodcastRequest(connectTimeoutMs: Int, read
     setRequestProperty("Accept", "*/*")
 }
 
-/** A small HTTP client with manual redirects, so http feeds can redirect to https. */
-private class HttpFetcher {
-    fun getBytes(url: String): ByteArray {
-        var current = URL(url)
-        repeat(HTTP_MAX_REDIRECTS) {
-            val connection = current.openConnection() as HttpURLConnection
-            connection.preparePodcastRequest(20_000, 25_000)
-            connection.setRequestProperty("Accept-Encoding", "identity")
-            try {
-                val code = connection.responseCode
-                if (code in 300..399) {
+/** Where a redirect leads. */
+internal fun redirectTarget(from: URL, location: String): URL {
+    val next = URL(from, location.trim())
+    return URL(cleanMediaUrl(next.toString()) ?: throw IOException("The server sent an unusable redirect."))
+}
+
+/**
+ * A GET that follows redirects itself, so http links can lead to https. [read] gets the unpacked
+ * body, or null when the server answered "not modified". Keys go to the first address only.
+ */
+private fun <T> request(
+    url: String,
+    headers: Map<String, String>,
+    read: (HttpURLConnection, InputStream?) -> T,
+): T {
+    var current = URL(url)
+    val firstHost = current.host
+    repeat(HTTP_MAX_REDIRECTS) {
+        val connection = current.openConnection() as HttpURLConnection
+        connection.preparePodcastRequest(20_000, 25_000)
+        connection.setRequestProperty("Accept-Encoding", "gzip")
+        headers.forEach { (name, value) ->
+            val secret = name == "Authorization" || name.startsWith("X-Auth")
+            if (!secret || current.host == firstHost) connection.setRequestProperty(name, value)
+        }
+        try {
+            val code = connection.responseCode
+            when {
+                code == HttpURLConnection.HTTP_NOT_MODIFIED -> return read(connection, null)
+                code in 300..399 -> {
                     val location = connection.getHeaderField("Location")
                         ?: throw IOException("The server sent a redirect without a destination.")
-                    current = URL(current, location)
+                    current = redirectTarget(current, location)
                     return@repeat
                 }
-                if (code !in 200..299) {
-                    throw IOException("The server returned HTTP $code.")
-                }
-                if (connection.contentLengthLong > MAX_RESPONSE_BYTES) {
-                    throw IOException("The feed is too large.")
-                }
-                return connection.inputStream.use { input -> readLimited(input) }
-            } finally {
-                connection.disconnect()
+                code == HttpURLConnection.HTTP_UNAUTHORIZED && "Authorization" in headers ->
+                    throw DirectoryKeyException()
+                code !in 200..299 -> throw IOException("The server returned HTTP $code.")
             }
+            val packed = connection.contentEncoding.orEmpty().contains("gzip", ignoreCase = true)
+            return connection.inputStream.use { raw ->
+                read(connection, if (packed) GZIPInputStream(raw) else raw)
+            }
+        } finally {
+            connection.disconnect()
         }
-        throw IOException("The server redirected too many times.")
     }
+    throw IOException("The server redirected too many times.")
+}
 
-    private fun readLimited(input: InputStream): ByteArray {
-        val output = ByteArrayOutputStream()
-        val buffer = ByteArray(16 * 1024)
-        var total = 0
-        while (true) {
-            val read = input.read(buffer)
-            if (read < 0) break
-            total += read
-            if (total > MAX_RESPONSE_BYTES) throw IOException("The feed is too large.")
-            output.write(buffer, 0, read)
-        }
-        return output.toByteArray()
-    }
+/** Fails once more than [limit] bytes have been read, so a broken server can't fill the phone's memory. */
+internal class LimitedStream(source: InputStream, private val limit: Long) : FilterInputStream(source) {
+    private var total = 0L
 
-    private companion object {
-        const val MAX_RESPONSE_BYTES = 10 * 1024 * 1024
+    override fun read(): Int = super.read().also { if (it >= 0) count(1) }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+        super.read(buffer, offset, length).also { if (it > 0) count(it) }
+
+    private fun count(bytes: Int) {
+        total += bytes
+        if (total > limit) throw IOException("The answer was too large.")
     }
 }
+
+internal fun sha1(text: String): String =
+    MessageDigest.getInstance("SHA-1").digest(text.toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(Locale.US, it.toInt() and 0xFF) }

@@ -3,10 +3,13 @@ package app.podcast.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,6 +22,7 @@ import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -32,9 +36,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.podcast.R
@@ -209,15 +215,17 @@ fun ErrorBanner(message: String, onRetry: () -> Unit, modifier: Modifier = Modif
     }
 }
 
-/** Large collapsing title bar with a Back button, shared by Settings and Licenses. */
+/** Large collapsing title bar with a Back button, shared by every page above the tabs. */
 @Composable
 fun BackTopAppBar(
     title: String,
     onBack: () -> Unit,
     scrollBehavior: TopAppBarScrollBehavior,
+    actions: @Composable RowScope.() -> Unit = {},
 ) {
     LargeFlexibleTopAppBar(
-        title = { Text(title) },
+        title = { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        actions = actions,
         navigationIcon = {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back))
@@ -228,5 +236,26 @@ fun BackTopAppBar(
             containerColor = MaterialTheme.colorScheme.background,
             scrolledContainerColor = MaterialTheme.colorScheme.background,
         ),
+    )
+}
+
+/**
+ * A page above the tabs: the collapsing title bar, the page's content, and the mini player at the
+ * bottom when [miniPlayer] is given.
+ */
+@Composable
+fun Page(
+    title: String,
+    onBack: () -> Unit,
+    miniPlayer: (@Composable () -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+    content: @Composable (PaddingValues) -> Unit,
+) {
+    val collapse = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    Scaffold(
+        modifier = Modifier.nestedScroll(collapse.nestedScrollConnection),
+        topBar = { BackTopAppBar(title, onBack, collapse, actions) },
+        bottomBar = { Box(Modifier.navigationBarsPadding()) { miniPlayer?.invoke() } },
+        content = content,
     )
 }

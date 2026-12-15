@@ -11,35 +11,19 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.podcast.data.BackgroundRefresh
 import app.podcast.data.PodcastRepository
-import kotlinx.coroutines.CancellationException
 import java.util.concurrent.TimeUnit
 
-/** Refreshes the top shows and subscribed feeds while the app is not open. */
+/** Looks for new episodes of followed shows while the app is not open. */
 class BackgroundRefreshWorker(appContext: Context, params: WorkerParameters) :
     CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
         val repository = PodcastRepository.get(applicationContext)
         if (!repository.load()) return Result.retry()
-        if (repository.state.value.settings.backgroundRefresh == BackgroundRefresh.Off) {
-            return Result.success()
-        }
-
-        var refreshed = false
-        try {
-            repository.refreshDiscover(null)
-            refreshed = true
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: Exception) {
-            // Keep going: subscribed feeds can still update.
-        }
-
-        if (repository.state.value.subscriptions.isNotEmpty()) {
-            if (repository.refreshSubscribedFeeds() > 0) refreshed = true
-        }
-        // Retry only when nothing updated, so one broken feed does not retry forever.
-        return if (refreshed) Result.success() else Result.retry()
+        if (repository.state.value.settings.backgroundRefresh == BackgroundRefresh.Off) return Result.success()
+        val result = repository.refreshSubscriptions()
+        // Retry only when nothing could be reached, so one broken feed does not retry forever.
+        return if (result.updated == 0 && result.failed > 0) Result.retry() else Result.success()
     }
 }
 
