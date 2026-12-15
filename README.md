@@ -52,7 +52,7 @@ The pictures in `docs/screenshots/` are from version 1.0 and need taking again.
 
 The library is a set of small files in the app's private storage: one for progress, one per show
 for its episodes (up to 200 each), and a few for the rest. Followed shows are kept, along with the
-25 unfollowed ones opened most recently. 
+25 unfollowed ones opened most recently.
 
 Android's backup includes the library and settings, but not downloaded audio.
 
@@ -77,7 +77,6 @@ Release APK (R8-optimized; uses the debug key when no release key is configured)
 
 The APKs are in `app/build/outputs/apk/debug/` and `app/build/outputs/apk/release/`.
 The app id is `app.listen.podcast` (`app.listen.podcast.dev` for debug builds, which install beside it).
-The code's own package stays `app.podcast`.
 `compileSdk` is 37 because Material 3 Expressive 1.5 requires it; the app installs on Android 16.
 
 ### Release signing

@@ -20,7 +20,7 @@ from functools import partial
 
 APK, SHOTS = sys.argv[1], sys.argv[2]
 PACKAGE = "app.listen.podcast"
-ACTIVITY = PACKAGE + "/app.podcast.MainActivity"
+ACTIVITY = PACKAGE + "/.MainActivity"
 SITE = os.path.join(SHOTS, "..", "walkthrough-site")
 FEED = "http://10.0.2.2:8123/feed.xml"  # 10.0.2.2 is the computer running the emulator.
 log, problems = [], []

@@ -1,0 +1,179 @@
+package app.listen.podcast.ui.components
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.FastRewind
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.listen.podcast.R
+import app.listen.podcast.playback.QueueItem
+import app.listen.podcast.ui.PodcastViewModel
+import kotlinx.coroutines.flow.first
+
+/**
+ * Where the mini player's artwork is in the window, so the full player can shrink onto it. While
+ * one screen replaces another there are briefly two mini players, so each reports its own place
+ * and the newest one counts.
+ */
+@Stable
+class MiniArtworkAnchor {
+    private val places = mutableStateListOf<Pair<Any, Rect>>()
+
+    /** Bounds of the newest mini player's artwork, or null when there's none. */
+    val rect: Rect? get() = places.lastOrNull()?.second
+
+    fun place(owner: Any, bounds: Rect) {
+        val index = places.indexOfFirst { it.first === owner }
+        if (index >= 0) places[index] = owner to bounds else places.add(owner to bounds)
+    }
+
+    fun remove(owner: Any) {
+        places.removeAll { it.first === owner }
+    }
+}
+
+/** Gives the full player access to the mini player's artwork position. */
+val LocalMiniArtwork = staticCompositionLocalOf<MiniArtworkAnchor?> { null }
+
+/**
+ * The bar at the bottom of every screen while an episode is loaded: artwork, titles, skip back,
+ * play or pause, and a thin progress line. Tapping it opens Now playing.
+ */
+@Composable
+fun MiniPlayer(viewModel: PodcastViewModel, onOpen: () -> Unit) {
+    val player by viewModel.player.collectAsStateWithLifecycle()
+    val current = player.current
+    var last by remember { mutableStateOf(current) }
+    if (current != null) last = current
+    AnimatedVisibility(
+        visible = current != null,
+        enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow), expandFrom = Alignment.Top) +
+            fadeIn(tween(160)),
+        exit = shrinkVertically(spring(stiffness = Spring.StiffnessMedium)) + fadeOut(tween(120)),
+    ) {
+        last?.let { item ->
+            MiniPlayerBar(
+                item = item,
+                playing = player.wantsToPlay,
+                buffering = player.isBuffering && player.wantsToPlay,
+                onOpen = onOpen,
+                onSkipBack = viewModel::skipBack,
+                onToggle = viewModel::togglePlayback,
+                progress = { MiniProgress(viewModel) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun MiniPlayerBar(
+    item: QueueItem,
+    playing: Boolean,
+    buffering: Boolean,
+    onOpen: () -> Unit,
+    onSkipBack: () -> Unit,
+    onToggle: () -> Unit,
+    progress: @Composable () -> Unit,
+) {
+    Surface(
+        onClick = onOpen,
+        color = MaterialTheme.colorScheme.surfaceBright,
+        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+    ) {
+        Column {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 8.dp, top = 8.dp, bottom = 6.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val anchor = LocalMiniArtwork.current
+                val owner = remember { Any() }
+                DisposableEffect(anchor) { onDispose { anchor?.remove(owner) } }
+                PodcastArtwork(
+                    item.artworkUrl,
+                    Modifier.size(44.dp).onGloballyPositioned { anchor?.place(owner, it.boundsInRoot()) },
+                    corner = 10.dp,
+                    iconSize = 20.dp,
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        item.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        item.show,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (buffering) LoadingIndicator(Modifier.size(28.dp))
+                IconButton(onClick = onSkipBack) {
+                    Icon(Icons.Rounded.FastRewind, stringResource(R.string.skip_back))
+                }
+                IconButton(onClick = onToggle) {
+                    Icon(
+                        if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        stringResource(if (playing) R.string.pause else R.string.play),
+                    )
+                }
+            }
+            progress()
+        }
+    }
+}
+
+/** The progress line on its own, so only it is redrawn as the position moves. */
+@Composable
+private fun MiniProgress(viewModel: PodcastViewModel) {
+    val position by viewModel.position.collectAsStateWithLifecycle()
+    val done = if (position.durationMs > 0L) {
+        (position.positionMs.toFloat() / position.durationMs).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    ProgressLine(done, Modifier.padding(horizontal = 16.dp).padding(bottom = 6.dp))
+}

@@ -14,7 +14,7 @@ val keystoreProperties = Properties().apply {
 val hasReleaseKey = keystoreFile.exists()
 
 android {
-    namespace = "app.podcast"
+    namespace = "app.listen.podcast"
     // Material 3 Expressive (1.5) needs compileSdk 37 and AGP 9.1+.
     compileSdk = 37
 
