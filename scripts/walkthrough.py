@@ -19,7 +19,8 @@ import xml.etree.ElementTree as ET
 from functools import partial
 
 APK, SHOTS = sys.argv[1], sys.argv[2]
-PACKAGE = "app.podcast"
+PACKAGE = "app.listen.podcast"
+ACTIVITY = PACKAGE + "/app.podcast.MainActivity"
 SITE = os.path.join(SHOTS, "..", "walkthrough-site")
 FEED = "http://10.0.2.2:8123/feed.xml"  # 10.0.2.2 is the computer running the emulator.
 log, problems = [], []
@@ -175,7 +176,7 @@ def serve():
 def walk():
     note(adb("install", "-r", APK).strip())
     adb("logcat", "-c")
-    shell("am start -W -n %s/.MainActivity" % PACKAGE)
+    shell("am start -W -n " + ACTIVITY)
     check(wait_for("Search podcasts", 60), "the app opens on Home")
     time.sleep(8)
     shot("home-empty")
@@ -244,7 +245,7 @@ def walk():
     time.sleep(2)
     stopped = player()[1]
     shell("am force-stop " + PACKAGE)
-    shell("am start -W -n %s/.MainActivity" % PACKAGE)
+    shell("am start -W -n " + ACTIVITY)
     check(wait_for("Continue listening", 30), "Home offers to carry on")
     shot("home")
     shell("input swipe 540 1000 540 1001 50")

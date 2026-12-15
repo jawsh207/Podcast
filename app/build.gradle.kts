@@ -19,7 +19,7 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "app.podcast"
+        applicationId = "app.listen.podcast"
         minSdk = 36 // Android 16
         targetSdk = 36
         versionCode = System.getenv("PODCAST_VERSION_CODE")?.toIntOrNull() ?: 2
