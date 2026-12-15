@@ -1,0 +1,23 @@
+Podcast
+
+Copyright 2026 Podcast contributors
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes:
+
+- Design and selected UI code adapted from Clock
+  (https://github.com/jawsh207/Clock), Copyright 2026 jawsh207,
+  under the Apache License 2.0.
+  Adapted: the Material 3 Expressive theme, Google Sans Flex typography setup, search pill,
+  bottom navigation bar helper, grouped-list shapes, empty state and settings row patterns.
+
+- Google Sans Flex, unmodified, from https://github.com/google/fonts/tree/main/ofl/googlesansflex,
+  under the SIL Open Font License 1.1 (app/src/main/assets/licenses/google_sans_flex_OFL.txt).
+  Google Sans Flex is a trademark of Google LLC; this project is not affiliated with Google.
+
+- The launcher icon's microphone glyph, adapted from Material Symbols
+  (https://github.com/google/material-design-icons), Copyright Google LLC,
+  under the Apache License 2.0. Modified: recolored white, placed on light blue (#90CAF9),
+  and paired with sound-wave arcs.
+
+- AndroidX, Jetpack Compose, Media3 and Coil, under the Apache License 2.0.

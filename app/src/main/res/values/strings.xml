@@ -1,0 +1,146 @@
+<resources>
+    <string name="app_name">Podcast</string>
+
+    <string name="search">Search</string>
+    <string name="settings">Settings</string>
+    <string name="back">Back</string>
+    <string name="clear_search">Clear search</string>
+    <string name="retry">Try again</string>
+    <string name="refresh">Refresh</string>
+
+    <string name="tab_home">Home</string>
+    <string name="tab_subscriptions">Subscriptions</string>
+    <string name="tab_episodes">Episodes</string>
+    <string name="tab_downloads">Downloads</string>
+
+    <string name="browse_topics">Browse by topic</string>
+    <string name="top_shows">Top shows</string>
+    <string name="top_in_topic">Top %1$s podcasts</string>
+    <string name="loading_shows">Loading shows…</string>
+    <string name="could_not_load_shows">Could not load shows</string>
+    <string name="no_shows_found">No shows found</string>
+    <string name="no_shows_found_body">Try another topic, or search for a show by name.</string>
+    <string name="find_podcasts">Find podcasts</string>
+
+    <string name="subscribe">Subscribe</string>
+    <string name="unsubscribe">Unsubscribe</string>
+    <string name="subscribe_to">Subscribe to %1$s</string>
+    <string name="unsubscribe_from">Unsubscribe from %1$s</string>
+
+    <string name="show_title">Show</string>
+    <string name="episodes">Episodes</string>
+    <string name="loading_episodes">Loading episodes…</string>
+    <string name="could_not_load_episodes">Could not load episodes</string>
+    <string name="no_episodes">No episodes</string>
+    <string name="no_episodes_body">This feed has no playable episodes yet.</string>
+    <string name="show_more">Show more</string>
+    <string name="show_less">Show less</string>
+
+    <string name="download_episode">Download episode</string>
+    <string name="cancel_download">Cancel download</string>
+    <string name="downloaded">Downloaded</string>
+    <string name="retry_download">Retry download</string>
+    <string name="waiting_to_download">Waiting to download</string>
+    <string name="download_failed">Download failed</string>
+    <string name="remove_download">Remove download</string>
+    <string name="downloading_percent">Downloading %1$d%%</string>
+    <string name="downloaded_size">Downloaded · %1$s</string>
+
+    <string name="now_playing">Now playing</string>
+    <string name="minimize_player">Minimize player</string>
+    <string name="nothing_playing_body">Choose an episode to start listening.</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="play_or_stream_episode">Play or stream episode</string>
+    <string name="playback_speed">Playback speed %1$s</string>
+    <plurals name="skip_back_cd">
+        <item quantity="one">Skip back %d second</item>
+        <item quantity="other">Skip back %d seconds</item>
+    </plurals>
+    <plurals name="skip_forward_cd">
+        <item quantity="one">Skip forward %d second</item>
+        <item quantity="other">Skip forward %d seconds</item>
+    </plurals>
+    <string name="download">Download</string>
+    <string name="cancel">Cancel</string>
+    <string name="played">Played</string>
+    <string name="mark_played">Mark played</string>
+    <string name="mark_unplayed">Mark unplayed</string>
+    <string name="about_this_episode">About this episode</string>
+
+    <string name="search_hint">Search by show, host or topic. Paste an RSS feed link to add it directly.</string>
+    <string name="add_rss_feed">Add RSS feed</string>
+    <string name="reading_feed">Reading feed…</string>
+    <string name="searching_podcasts">Searching podcasts…</string>
+    <string name="search_failed">Search failed</string>
+    <string name="no_results">No podcasts found</string>
+    <string name="no_results_body">Try a different show name, host or topic, or paste an RSS feed link.</string>
+
+    <string name="no_subscriptions">No subscriptions yet</string>
+    <string name="no_subscriptions_body">Find a show and tap the plus button to follow it.</string>
+    <string name="refreshing">Refreshing…</string>
+    <string name="loading_your_episodes">Refreshing your shows…</string>
+    <string name="continue_listening">Continue listening</string>
+    <string name="latest_episodes">Latest episodes</string>
+    <string name="no_episodes_yet">No episodes yet</string>
+    <string name="no_episodes_tab_body">Subscribe to podcasts to see their latest episodes here.</string>
+    <string name="no_latest_episodes_body">Refresh your subscriptions or find another show.</string>
+
+    <string name="no_downloads">No downloads</string>
+    <string name="no_downloads_body">Download an episode to listen offline. Tap the download button on any episode.</string>
+    <plurals name="downloads_summary">
+        <item quantity="one">%d downloaded · %s</item>
+        <item quantity="other">%d downloaded · %s</item>
+    </plurals>
+    <plurals name="downloads_summary_active">
+        <item quantity="one">%d downloaded · %s · %d in progress</item>
+        <item quantity="other">%d downloaded · %s · %d in progress</item>
+    </plurals>
+
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_theme">Theme</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="settings_playback">Playback</string>
+    <string name="settings_skip_back">Skip back</string>
+    <string name="settings_skip_forward">Skip forward</string>
+    <string name="settings_speed">Playback speed</string>
+    <string name="settings_play_on_cards">Play button on episode cards</string>
+    <string name="settings_play_on_cards_body">Swap the download button for a play/stream button.</string>
+    <string name="settings_updates">Updates</string>
+    <string name="settings_refresh_on_open">Refresh when app opens</string>
+    <string name="settings_refresh_on_open_body">Show saved data first, then look for new episodes.</string>
+    <string name="settings_background_updates">Background updates</string>
+    <string name="background_off">Off</string>
+    <string name="background_6_hours">Every 6 hours</string>
+    <string name="background_12_hours">Every 12 hours</string>
+    <string name="background_daily">Every day</string>
+    <string name="settings_downloads">Downloads</string>
+    <string name="settings_wifi_only">Download on Wi-Fi only</string>
+    <string name="settings_wifi_only_body">Wait for Wi-Fi before downloading episodes.</string>
+    <string name="settings_about">About</string>
+    <string name="settings_licenses">Licenses</string>
+    <string name="settings_licenses_body">Apache License 2.0 and third-party notices</string>
+    <string name="settings_version">Podcast</string>
+    <string name="settings_version_body">Version %1$s · Android 16+</string>
+
+    <string name="licenses_title">Licenses</string>
+    <string name="license_app_heading">Apache License 2.0</string>
+    <string name="license_copyright">Copyright 2026 Podcast contributors</string>
+    <string name="third_party_notices">Third-party notices</string>
+    <string name="font_license_heading">Google Sans Flex — SIL Open Font License 1.1</string>
+
+    <plurals name="shows_count">
+        <item quantity="one">%d show</item>
+        <item quantity="other">%d shows</item>
+    </plurals>
+    <plurals name="episodes_count">
+        <item quantity="one">%d episode</item>
+        <item quantity="other">%d episodes</item>
+    </plurals>
+    <plurals name="seconds_count">
+        <item quantity="one">%d second</item>
+        <item quantity="other">%d seconds</item>
+    </plurals>
+</resources>
