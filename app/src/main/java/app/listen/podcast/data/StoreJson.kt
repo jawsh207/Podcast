@@ -126,11 +126,6 @@ internal fun encodeLongMap(values: Map<String, Long>): String = JSONObject().app
 internal fun JSONArray.objectList(): List<JSONObject> =
     (0 until length()).mapNotNull { optJSONObject(it) }
 
-internal fun parseArray(raw: String?): List<JSONObject> {
-    if (raw.isNullOrBlank()) return emptyList()
-    return runCatching { JSONArray(raw).objectList() }.getOrDefault(emptyList())
-}
-
 internal fun decodeStringSet(raw: String?): Set<String> {
     if (raw.isNullOrBlank()) return emptySet()
     return runCatching {

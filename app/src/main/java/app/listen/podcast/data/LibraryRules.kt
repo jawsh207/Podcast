@@ -126,20 +126,6 @@ fun StoredState.newEpisodes(limit: Int): List<Episode> =
         .sortedByDescending { it.publishedAt }
         .take(limit)
 
-/**
- * Fills the recently played list from saved progress, for libraries saved before that list
- * existed.
- */
-internal fun StoredState.withRecentFromProgress(): StoredState {
-    if (recent.isNotEmpty() || lastPlayed.isEmpty()) return this
-    val known = (episodesByPodcast.values.flatten() + downloads.map { it.episode }).associateBy { it.id }
-    return copy(
-        recent = lastPlayed.entries.sortedByDescending { it.value }
-            .mapNotNull { known[it.key] }
-            .take(MAX_RECENT),
-    )
-}
-
 /** Quick lookup of which shows are followed, for lists that show many of them. */
 class Followed(subscriptions: List<Podcast>) {
     private val ids = subscriptions.map { it.id }.toSet()

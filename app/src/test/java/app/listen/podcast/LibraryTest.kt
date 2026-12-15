@@ -16,7 +16,6 @@ import app.listen.podcast.data.unsubscribed
 import app.listen.podcast.data.withFeed
 import app.listen.podcast.data.withProgress
 import app.listen.podcast.data.withRecent
-import app.listen.podcast.data.withRecentFromProgress
 import app.listen.podcast.data.withSearch
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -146,12 +145,6 @@ class LibraryTest {
         assertFalse("e1" in state.positions)
         assertTrue("e1" in state.playedIds)
         assertTrue("new" in state.positions)
-    }
-
-    @Test
-    fun oldLibrariesGetARecentList() {
-        val state = full().copy(recent = emptyList(), lastPlayed = mapOf("a1" to 1L, "b1" to 2L, "gone" to 3L))
-        assertEquals(listOf("b1", "a1"), state.withRecentFromProgress().recent.map { it.id })
     }
 
     @Test

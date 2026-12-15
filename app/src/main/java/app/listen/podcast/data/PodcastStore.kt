@@ -106,7 +106,7 @@ class PodcastStore private constructor(private val context: Context) {
         if (_ready.value) return true
         try {
             val preferences = context.podcastDataStore.data.first()
-            val library = if (files.exists()) files.read() else importOldLibrary(preferences)
+            val library = files.read()
             _state.value = library.copy(settings = preferences.toSettings())
         } catch (error: CancellationException) {
             throw error
@@ -116,29 +116,6 @@ class PodcastStore private constructor(private val context: Context) {
         }
         _ready.value = true
         return true
-    }
-
-    /**
-     * Version 1.0 kept the whole library in DataStore. It is copied to files once, and only
-     * removed from DataStore after the files are safely written.
-     */
-    private suspend fun importOldLibrary(preferences: Preferences): StoredState {
-        val old = StoredState(
-            subscriptions = parseArray(preferences[Keys.SUBSCRIPTIONS]).mapNotNull(::podcastFromJson),
-            episodesByPodcast = parseArray(preferences[Keys.EPISODES])
-                .mapNotNull(::episodeFromJson)
-                .groupBy { it.podcastId },
-            podcastCache = parseArray(preferences[Keys.SHOWS])
-                .mapNotNull(::podcastFromJson)
-                .associateBy { it.id },
-            playedIds = decodeStringSet(preferences[Keys.PLAYED]),
-            positions = decodeLongMap(preferences[Keys.POSITIONS]),
-            lastPlayed = decodeLongMap(preferences[Keys.LAST_PLAYED]),
-            downloads = parseArray(preferences[Keys.DOWNLOADS]).mapNotNull(::downloadFromJson),
-        ).withRecentFromProgress()
-        files.write(StoredState(), old)
-        context.podcastDataStore.edit { saved -> Keys.OLD_LIBRARY.forEach { saved.remove(it) } }
-        return old
     }
 
     private fun Preferences.toSettings() = Settings(
@@ -164,18 +141,5 @@ class PodcastStore private constructor(private val context: Context) {
         val BACKGROUND_REFRESH = stringPreferencesKey("background_refresh")
         val DIRECTORY_KEY = stringPreferencesKey("directory_key")
         val DIRECTORY_SECRET = stringPreferencesKey("directory_secret")
-
-        // Where version 1.0 kept the library.
-        val SUBSCRIPTIONS = stringPreferencesKey("subscriptions")
-        val EPISODES = stringPreferencesKey("episodes")
-        val SHOWS = stringPreferencesKey("shows")
-        val DISCOVER = stringPreferencesKey("discover")
-        val PLAYED = stringPreferencesKey("played")
-        val POSITIONS = stringPreferencesKey("positions")
-        val LAST_PLAYED = stringPreferencesKey("last_played")
-        val DOWNLOADS = stringPreferencesKey("downloads")
-        val OLD_LIBRARY = listOf(
-            SUBSCRIPTIONS, EPISODES, SHOWS, DISCOVER, PLAYED, POSITIONS, LAST_PLAYED, DOWNLOADS,
-        )
     }
 }
