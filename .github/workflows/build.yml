@@ -94,9 +94,7 @@ jobs:
   walkthrough:
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
-    permissions:
-      contents: write
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -114,21 +112,12 @@ jobs:
           target: default
           profile: pixel_6
           disable-animations: true
-          script: python3 scripts/walkthrough.py "$(ls apk/*.apk | head -1)" "$RUNNER_TEMP/screenshots" auto_download
+          script: python3 scripts/walkthrough.py "$(ls apk/*.apk | head -1)" "$RUNNER_TEMP/screenshots"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: screenshots
           path: ${{ runner.temp }}/screenshots
-
-      - name: TEMPORARY pictures
-        if: always()
-        env:
-          TOKEN: ${{ github.token }}
-        run: |
-          cd "$(mktemp -d)"; git init -q -b screenshots; cp "$RUNNER_TEMP"/screenshots/*.png .; git add .
-          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Walk-through pictures"
-          git push -qf "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" screenshots
 
   # Publishes the APK that the walk-through just used.
   publish:

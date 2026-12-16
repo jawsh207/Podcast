@@ -166,8 +166,8 @@
         <item quantity="other">Backed up, with %d shows</item>
     </plurals>
     <plurals name="restore_body">
-        <item quantity="one">It\'s from %2$s and has %1$d show. It replaces your shows, progress, history, queue and settings. Downloads stay.</item>
-        <item quantity="other">It\'s from %2$s and has %1$d shows. It replaces your shows, progress, history, queue and settings. Downloads stay.</item>
+        <item quantity="one">Saved: %2$s, with %1$d show. Restoring it replaces your shows, progress, history, queue and settings. Downloads stay.</item>
+        <item quantity="other">Saved: %2$s, with %1$d shows. Restoring it replaces your shows, progress, history, queue and settings. Downloads stay.</item>
     </plurals>
     <string name="settings_export">Export subscriptions</string>
     <string name="settings_export_body">Save them as an OPML file for another podcast app</string>

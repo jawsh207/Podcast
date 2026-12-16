@@ -174,7 +174,10 @@ fun PodcastApp(
         viewModel.events.collect { event ->
             when (event) {
                 // A pasted RSS link can open a show after the feed is read.
-                is AppEvent.OpenShow -> open(Screen.Show(event.id))
+                is AppEvent.OpenShow -> {
+                    snackbar.currentSnackbarData?.dismiss()
+                    open(Screen.Show(event.id))
+                }
                 is AppEvent.Message -> launch {
                     snackbar.currentSnackbarData?.dismiss()
                     snackbar.showSnackbar(context.getString(event.text))
