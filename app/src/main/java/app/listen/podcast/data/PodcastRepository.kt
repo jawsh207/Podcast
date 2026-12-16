@@ -31,6 +31,10 @@ class PodcastRepository private constructor(context: Context) {
     /** Keeps the Explore tab from sending the directory a burst of requests. */
     private val directoryGate = Semaphore(2)
 
+    private val chartsLock = Mutex()
+    private var charts: Charts? = null
+    private var chartsAt = 0L
+
     val downloads = Downloads(context, store)
     val state = store.state
     val ready = store.ready
@@ -50,33 +54,47 @@ class PodcastRepository private constructor(context: Context) {
     }
 
     /**
-     * Loads and saves a topic's shows, or the overall trending chart when [topic] is null. With
-     * the listener's key, topics use the index's charts; without one, its keyless search.
+     * Loads and saves a topic's shows: the well-known ones first, then what the directory's search
+     * finds. A null [topic] means the overall list of well-known shows.
      */
     suspend fun refreshTopic(topic: Topic?): List<Podcast> {
         load()
-        val settings = state.value.settings
         val shows = directoryGate.withPermit {
-            withContext(Dispatchers.IO) { if (topic == null) charts(settings) else topicShows(topic, settings) }
+            withContext(Dispatchers.IO) { if (topic == null) charts().wellKnown else topicShows(topic) }
         }
         if (shows.isEmpty()) throw IOException("The directory sent no shows. Try again later.")
         store.update { it.copy(discoverByTopic = it.discoverByTopic + (discoverKey(topic?.name) to shows)) }
         return shows
     }
 
-    private fun charts(settings: Settings): List<Podcast> =
-        api.trending(settings.directoryKey, settings.directorySecret).map { it.podcast }
-
-    private fun topicShows(topic: Topic, settings: Settings): List<Podcast> {
-        if (settings.hasDirectoryKey) {
-            try {
-                val charted = api.trending(settings.directoryKey, settings.directorySecret, topic.categories)
-                if (charted.isNotEmpty()) return charted.map { it.podcast }
-            } catch (_: DirectoryKeyException) {
-                // The trending row reports the key; topics still work without it.
-            }
+    /** Either source is enough to fill a topic, so it only fails when both do. */
+    private suspend fun topicShows(topic: Topic): List<Podcast> {
+        val wellKnown = try {
+            charts().topics[topic.name].orEmpty()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            emptyList()
         }
-        return rankForTopic(topic, api.search(topic.searchTerm))
+        val found = try {
+            rankForTopic(topic, api.search(topic.searchTerm))
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            if (wellKnown.isEmpty()) throw error
+            emptyList()
+        }
+        return fillUp(wellKnown, found)
+    }
+
+    /** The published lists, downloaded once for all the Explore rows and kept for a few hours. */
+    private suspend fun charts(): Charts = chartsLock.withLock {
+        val now = System.currentTimeMillis()
+        charts?.takeIf { now - chartsAt < CHARTS_FRESH_MS }
+            ?: api.charts().also {
+                charts = it
+                chartsAt = now
+            }
     }
 
     /** Reads a show's feed when it has changed, and returns the show and episodes now saved. */
@@ -144,6 +162,8 @@ class PodcastRepository private constructor(context: Context) {
     }
 
     companion object {
+        private const val CHARTS_FRESH_MS = 6 * 3_600_000L
+
         @Volatile
         private var instance: PodcastRepository? = null
 

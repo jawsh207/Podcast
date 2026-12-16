@@ -166,13 +166,9 @@ fun mimeTypeFor(ext: String): String = when (ext.lowercase(Locale.US)) {
     else -> "audio/mpeg"
 }
 
-/** Podcast Index turned down the key saved in Settings. */
-class DirectoryKeyException : java.io.IOException("Key not accepted")
-
 /** A short message that makes sense to a listener. */
 fun friendlyError(error: Throwable): String = when (error) {
     is UnknownHostException -> "No internet connection."
-    is DirectoryKeyException -> "Podcast Index did not accept your key. Check it in Settings."
     is SocketTimeoutException -> "The server took too long to answer."
     is ConnectException -> "Could not connect to the server."
     else -> error.message?.takeIf { it.isNotBlank() } ?: "Something went wrong."

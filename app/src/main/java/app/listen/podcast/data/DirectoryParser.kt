@@ -2,11 +2,15 @@ package app.listen.podcast.data
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 
 /** One show from the directory, with every category it is filed under. */
 data class DirectoryListing(val podcast: Podcast, val genres: List<String>)
 
-/** Turns Podcast Index's answers into app models. */
+/** Lists of well-known shows: one overall, and one for each topic by its name. */
+data class Charts(val wellKnown: List<Podcast>, val topics: Map<String, List<Podcast>>)
+
+/** Turns Podcast Index's answers and the published lists into app models. */
 object DirectoryParser {
     /** Reads the keyless search, which answers in the format many podcast apps already use. */
     fun parseSearch(json: String): List<DirectoryListing> =
@@ -14,11 +18,19 @@ object DirectoryParser {
             .mapNotNull(::listingFromSearch)
             .distinctBy { it.podcast.id }
 
-    /** Reads the trending list, in the index's own format. */
-    fun parseFeeds(json: String): List<DirectoryListing> =
-        JSONObject(json).optJSONArray("feeds").objects()
-            .mapNotNull(::listingFromFeed)
-            .distinctBy { it.podcast.id }
+    /** Reads the published lists of well-known shows. */
+    fun parseCharts(json: String): Charts {
+        val root = JSONObject(json)
+        val topics = root.optJSONObject("topics")
+        return Charts(
+            wellKnown = chart(root.optJSONArray("wellKnown")),
+            topics = topics?.keys()?.asSequence()
+                ?.associateWith { chart(topics.optJSONArray(it)) }.orEmpty(),
+        )
+    }
+
+    private fun chart(shows: JSONArray?): List<Podcast> =
+        shows.objects().mapNotNull(::listingFromChart).map { it.podcast }.distinctBy { it.id }
 
     private fun listingFromSearch(obj: JSONObject): DirectoryListing? {
         val genres = obj.optJSONArray("genres").strings().filterNot { it.startsWith("Podca", ignoreCase = true) }
@@ -34,20 +46,18 @@ object DirectoryParser {
         )
     }
 
-    private fun listingFromFeed(obj: JSONObject): DirectoryListing? {
-        if (obj.optInt("dead", 0) == 1) return null
-        val categories = obj.optJSONObject("categories")
-        val genres = categories?.keys()?.asSequence()
-            ?.map { categories.text(it) }?.filter { it.isNotBlank() }?.toList().orEmpty()
+    private fun listingFromChart(obj: JSONObject): DirectoryListing? {
+        val categories = obj.optJSONArray("categories").strings()
         return listing(
             itunesId = obj.optLong("itunesId", 0L),
-            feedUrl = obj.text("url"),
+            feedUrl = obj.text("feed"),
             title = obj.text("title"),
-            author = firstNonBlank(obj.text("author"), obj.text("ownerName")),
-            description = FeedParser.stripHtml(obj.text("description")),
-            artwork = firstNonBlank(obj.text("artwork"), obj.text("image")),
-            category = genres.firstOrNull().orEmpty(),
-            genres = genres,
+            author = obj.text("author"),
+            description = "",
+            artwork = obj.text("image"),
+            // The index writes its categories in lower case.
+            category = categories.firstOrNull().orEmpty().replaceFirstChar { it.titlecase(Locale.US) },
+            genres = categories,
         )
     }
 

@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""Builds lists of well-known shows from open data, and prints a report to judge them by.
+"""Builds the Explore tab's lists of well-known shows from open data.
 
 Podcast Index's weekly database says which shows exist, what they're about and whether they're
 still going. Its popularity score can't rank them: tens of thousands share the top value. So the
 order comes from how often people read each podcast's English Wikipedia article. Wikidata connects
-the two. None of this needs a key.
+the two. None of this needs a key, and all of it may be reused: the database's terms allow
+redistribution, and Wikidata and the page views are in the public domain (CC0).
+
+It stops without writing anything when the result looks wrong, so a bad week can't replace a good
+list. charts.yml runs it and publishes the result on the "charts" branch, where the app reads it.
 
 Usage: charts.py DATABASE OUTPUT.json
 """
@@ -20,9 +24,12 @@ import urllib.parse
 import urllib.request
 
 DATABASE, OUTPUT = sys.argv[1], sys.argv[2]
-AGENT = "ListenPodcastCharts/0.2 (https://github.com/jawsh207/Podcast)"
+AGENT = "ListenPodcastCharts/1.0 (https://github.com/jawsh207/Podcast)"
 ACTIVE_DAYS = 45
-PER_LIST = 50
+WELL_KNOWN = 50
+PER_TOPIC = 30
+# Fewer shows than this means a source has changed or failed. A normal week has almost 400.
+FEWEST_SHOWS = 250
 
 # Same names and categories as Topics.kt.
 TOPICS = {
@@ -121,17 +128,44 @@ for apple, show in shows.items():
     show["views"] = sum(item["views"] for item in views["items"]) if views else 0
     time.sleep(0.1)
 
-order = sorted((s for s in shows.values() if s["views"] and s["title"]), key=lambda s: -s["views"])
+
+
+def is_video(show):
+    return "video" in show["title"].lower()
+
+
+# Some shows have an audio and a video feed with the same article. Keep the audio one, or failing
+# that the one with the most episodes.
+by_article = {}
+for apple, show in shows.items():
+    if not show["views"] or not show["title"]:
+        continue
+    old = by_article.get(articles[apple])
+    if old is None or (is_video(show), -show["episodes"]) < (is_video(old), -old["episodes"]):
+        by_article[articles[apple]] = show
+order = sorted(by_article.values(), key=lambda s: -s["views"])
 
 
 def ranked(wanted=None):
     return [s for s in order if not wanted or any(c.lower() in wanted for c in s["categories"])]
 
 
-charts = {"Popular": ranked(), **{name: ranked(set(words)) for name, words in TOPICS.items()}}
+charts = {"Well known": ranked(), **{name: ranked(set(words)) for name, words in TOPICS.items()}}
+if len(order) < FEWEST_SHOWS:
+    print("::error title=Charts::Only %d shows found, so nothing is published." % len(order))
+    raise SystemExit(1)
+
+
+def public(show):
+    return {key: show[key] for key in ("title", "author", "feed", "image", "itunesId", "categories")}
+
+
 with open(OUTPUT, "w") as out:
-    json.dump({"made": int(time.time()), "lists": {k: v[:PER_LIST] for k, v in charts.items()}}, out,
-              ensure_ascii=False, separators=(",", ":"))
+    json.dump({
+        "made": int(time.time()),
+        "wellKnown": [public(s) for s in order[:WELL_KNOWN]],
+        "topics": {name: [public(s) for s in charts[name][:PER_TOPIC]] for name in TOPICS},
+    }, out, ensure_ascii=False, separators=(",", ":"))
 
 
 def line(number, show):
@@ -145,10 +179,4 @@ report("Coverage", [
     "views counted: " + span,
     "shows per list: " + ", ".join("%s %d" % (k, len(v)) for k, v in charts.items()),
 ])
-report("Popular", [line(n, s) for n, s in enumerate(charts["Popular"][:PER_LIST], 1)])
-names = list(TOPICS)
-for start in range(0, len(names), 4):
-    lines = []
-    for name in names[start:start + 4]:
-        lines += ["", name.upper()] + [line(n, s) for n, s in enumerate(charts[name][:12], 1)]
-    report("Topics %d" % (start // 4 + 1), lines)
+report("Well known", [line(n, s) for n, s in enumerate(order[:WELL_KNOWN], 1)])

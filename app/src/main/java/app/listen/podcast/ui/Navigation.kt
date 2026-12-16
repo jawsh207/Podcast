@@ -15,7 +15,7 @@ sealed interface Screen {
     /** One episode's notes and actions. Opening it doesn't disturb what's playing. */
     data class Episode(val id: String) : Screen
 
-    /** All the shows of one Explore row; a null name is the trending one. */
+    /** All the shows of one Explore row; a null name is the overall list of well-known shows. */
     data class TopicShows(val name: String?) : Screen
 
     /** Every new episode from followed shows. */

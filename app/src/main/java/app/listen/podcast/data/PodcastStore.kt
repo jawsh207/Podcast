@@ -97,8 +97,6 @@ class PodcastStore private constructor(private val context: Context) {
             preferences[Keys.SPEED] = settings.speed
             preferences[Keys.REFRESH_ON_OPEN] = settings.refreshOnOpen
             preferences[Keys.BACKGROUND_REFRESH] = settings.backgroundRefresh.name
-            preferences[Keys.DIRECTORY_KEY] = settings.directoryKey
-            preferences[Keys.DIRECTORY_SECRET] = settings.directorySecret
         }
     }
 
@@ -127,8 +125,6 @@ class PodcastStore private constructor(private val context: Context) {
         refreshOnOpen = this[Keys.REFRESH_ON_OPEN] ?: true,
         backgroundRefresh = BackgroundRefresh.entries.firstOrNull { it.name == this[Keys.BACKGROUND_REFRESH] }
             ?: BackgroundRefresh.Off,
-        directoryKey = this[Keys.DIRECTORY_KEY].orEmpty(),
-        directorySecret = this[Keys.DIRECTORY_SECRET].orEmpty(),
     )
 
     private object Keys {
@@ -139,7 +135,5 @@ class PodcastStore private constructor(private val context: Context) {
         val SPEED = floatPreferencesKey("speed")
         val REFRESH_ON_OPEN = booleanPreferencesKey("refresh_on_open")
         val BACKGROUND_REFRESH = stringPreferencesKey("background_refresh")
-        val DIRECTORY_KEY = stringPreferencesKey("directory_key")
-        val DIRECTORY_SECRET = stringPreferencesKey("directory_secret")
     }
 }

@@ -152,7 +152,7 @@ class PodcastViewModel(application: Application) : AndroidViewModel(application)
     // ---- Explore ----
 
     /**
-     * Loads a topic's row, or the trending one when [topic] is null. Saved shows stay on screen
+     * Loads a topic's row, or the well-known shows when [topic] is null. Saved shows stay on screen
      * meanwhile. Each row loads once while the app runs, unless [again] is set.
      */
     fun loadTopic(topic: Topic?, again: Boolean = false) {
@@ -387,13 +387,6 @@ class PodcastViewModel(application: Application) : AndroidViewModel(application)
             val saved = repository.updateSettings { it.copy(backgroundRefresh = mode) }
             if (saved) BackgroundRefreshScheduler.update(getApplication(), mode)
         }
-    }
-
-    /** Saves the listener's Podcast Index key, or removes it when both are blank. */
-    fun setDirectoryKey(key: String, secret: String) {
-        // Explore changes between searches and charts, so its rows load again.
-        loadedTopics.clear()
-        updateSettings { it.copy(directoryKey = key.trim(), directorySecret = secret.trim()) }
     }
 
     /** Runs [block] and returns what went wrong in words, or null when nothing did. */

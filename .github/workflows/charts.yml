@@ -1,0 +1,43 @@
+name: Charts
+
+# Makes the Explore tab's lists of well-known shows once a week and publishes them as charts.json on
+# the "charts" branch, where the app reads them. That branch always has a single commit, so the
+# lists don't pile up in the repository's history. If anything fails, last week's lists stay.
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+  push:
+    branches: [main, weekly-charts-trial]
+    paths: [scripts/charts.py, .github/workflows/charts.yml]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: charts
+
+jobs:
+  charts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Download Podcast Index's weekly database
+        run: |
+          sudo mkdir -p /mnt/feeds && sudo chown "$USER" /mnt/feeds
+          curl -fsSL --retry 3 -A "ListenPodcastCharts/1.0 (+https://github.com/jawsh207/Podcast)" \
+            -o /mnt/feeds/feeds.tgz https://public.podcastindex.org/podcastindex_feeds.db.tgz
+          tar -xzf /mnt/feeds/feeds.tgz -C /mnt/feeds
+      - name: Make the lists
+        run: python3 scripts/charts.py "$(find /mnt/feeds -name '*.db' | head -1)" "$RUNNER_TEMP/charts.json"
+      - name: Publish
+        run: |
+          git checkout --orphan new-charts
+          git rm -rfq .
+          cp "$RUNNER_TEMP/charts.json" charts.json
+          echo "Lists of well-known shows for the Podcast app, made weekly by charts.yml on the main branch." > README.md
+          git add charts.json README.md
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -qm "Lists for $(date -u +%F)"
+          git push -f origin new-charts:charts

@@ -69,12 +69,7 @@ data class Settings(
     val speed: Float = 1f,
     val refreshOnOpen: Boolean = true,
     val backgroundRefresh: BackgroundRefresh = BackgroundRefresh.Off,
-    /** The listener's own Podcast Index key, which unlocks the trending charts. Optional. */
-    val directoryKey: String = "",
-    val directorySecret: String = "",
-) {
-    val hasDirectoryKey: Boolean get() = directoryKey.isNotBlank() && directorySecret.isNotBlank()
-}
+)
 
 /** A download request handed to Android's DownloadManager. */
 data class DownloadRecord(
@@ -101,7 +96,7 @@ data class StoredState(
     val episodesByPodcast: Map<String, List<Episode>> = emptyMap(),
     /** Saved details of followed shows and the ones opened most recently, oldest first. */
     val podcastCache: Map<String, Podcast> = emptyMap(),
-    /** Last loaded list for the trending chart and each topic, keyed by [discoverKey]. */
+    /** Last loaded list of well-known shows, overall and for each topic, keyed by [discoverKey]. */
     val discoverByTopic: Map<String, List<Podcast>> = emptyMap(),
     val playedIds: Set<String> = emptySet(),
     val positions: Map<String, Long> = emptyMap(),

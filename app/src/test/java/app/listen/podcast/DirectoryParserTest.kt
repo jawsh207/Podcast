@@ -4,8 +4,8 @@ import app.listen.podcast.data.DirectoryListing
 import app.listen.podcast.data.DirectoryParser
 import app.listen.podcast.data.Podcast
 import app.listen.podcast.data.TOPICS
+import app.listen.podcast.data.fillUp
 import app.listen.podcast.data.rankForTopic
-import app.listen.podcast.data.sha1
 import app.listen.podcast.data.topicNamed
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -36,26 +36,37 @@ class DirectoryParserTest {
     }
 
     @Test
-    fun readsTrendingFeedsInOrderWithoutDeadOnes() {
-        val found = DirectoryParser.parseFeeds(
-            """{"status":"true","feeds":[
-              {"id":9,"url":"https://example.com/b.xml","title":"B","author":"Host B","image":"https://example.com/b.png",
-               "artwork":"","itunesId":null,"description":"<p>About B</p>","categories":{"55":"News","59":"Politics"}},
-              {"id":8,"url":"https://example.com/dead.xml","title":"Dead","dead":1},
-              {"id":7,"url":"https://example.com/a.xml","title":"A","itunesId":42,"categories":null}
-            ]}""",
+    fun readsTheListsOfWellKnownShows() {
+        val charts = DirectoryParser.parseCharts(
+            """{"made":1,"wellKnown":[
+              {"title":"B","author":"Host B","feed":"https://example.com/b.xml","image":"https://example.com/b.png",
+               "itunesId":42,"categories":["true crime","news"]},
+              {"title":"","feed":"https://example.com/untitled.xml"},{"title":"No feed"}],
+              "topics":{"News":[{"title":"A","feed":"http://example.com/a.xml","itunesId":0}]}}""",
         )
-        assertEquals(listOf("B", "A"), found.map { it.podcast.title })
-        assertEquals("https://example.com/b.png", found[0].podcast.artworkUrl)
-        assertEquals("About B", found[0].podcast.description)
-        assertEquals(listOf("News", "Politics"), found[0].genres)
-        assertEquals("itunes:42", found[1].podcast.id)
+        val first = charts.wellKnown.single()
+        assertEquals("itunes:42", first.id)
+        assertEquals("True crime", first.category)
+        assertEquals("https://example.com/b.png", first.artworkUrl)
+        assertEquals(listOf("A"), charts.topics.getValue("News").map { it.title })
+        assertTrue(DirectoryParser.parseCharts("{}").wellKnown.isEmpty())
+    }
+
+    @Test
+    fun topicsStartWithWellKnownShowsAndDontRepeatThem() {
+        fun show(id: String, link: String) = Podcast(id = id, title = id, feedUrl = link)
+        val known = listOf(show("itunes:1", "https://e.com/one"), show("itunes:2", "https://e.com/two"))
+        val found = listOf(
+            show("itunes:2", "https://elsewhere.com/two"), show("feed:x", "http://www.e.com/one/"),
+            show("feed:y", "https://e.com/three"),
+        )
+        assertEquals(listOf("itunes:1", "itunes:2", "feed:y"), fillUp(known, found).map { it.id })
+        assertEquals(found, fillUp(emptyList(), found))
     }
 
     @Test
     fun answersWithoutResultsAreEmpty() {
         assertTrue(DirectoryParser.parseSearch("{}").isEmpty())
-        assertTrue(DirectoryParser.parseFeeds("""{"status":"true","feeds":[]}""").isEmpty())
     }
 
     @Test
@@ -68,10 +79,5 @@ class DirectoryParserTest {
         val many = few + (1..8).map { listing("more $it", "Health & Fitness") }
         assertEquals(9, rankForTopic(health, many).size)
         assertEquals(TOPICS.size, TOPICS.map { it.name }.toSet().size)
-    }
-
-    @Test
-    fun signsRequestsWithSha1() {
-        assertEquals("a9993e364706816aba3e25717850c26c9cd0d89d", sha1("abc"))
     }
 }

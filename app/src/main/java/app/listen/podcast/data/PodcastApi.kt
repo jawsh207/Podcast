@@ -6,14 +6,11 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
-import java.security.MessageDigest
-import java.util.Locale
 import java.util.zip.GZIPInputStream
 
 /**
- * Reads the open Podcast Index directory and podcast RSS feeds. Searching needs no key. The
- * trending charts need the listener's own free key: the index's terms don't allow one to be built
- * into an open-source app.
+ * Reads the open Podcast Index directory, the list of well-known shows and podcast RSS feeds.
+ * Nothing here needs a key or an account.
  */
 class PodcastApi {
     /** Shows matching [term]. */
@@ -22,19 +19,8 @@ class PodcastApi {
         return DirectoryParser.parseSearch(getText(url))
     }
 
-    /** What's trending now, overall or in [categories]. */
-    fun trending(key: String, secret: String, categories: List<String> = emptyList()): List<DirectoryListing> {
-        val language = Locale.getDefault().language.ifBlank { "en" }
-        val filter = if (categories.isEmpty()) "" else "&cat=" + encode(categories.joinToString(","))
-        val url = "$DIRECTORY/api/1.0/podcasts/trending?max=40&lang=${encode(language)}$filter"
-        val now = (System.currentTimeMillis() / 1000L).toString()
-        val headers = mapOf(
-            "X-Auth-Key" to key,
-            "X-Auth-Date" to now,
-            "Authorization" to sha1(key + secret + now),
-        )
-        return DirectoryParser.parseFeeds(getText(url, headers))
-    }
+    /** The lists of well-known shows, which the project's charts.yml publishes every week. */
+    fun charts(): Charts = DirectoryParser.parseCharts(getText(CHARTS))
 
     /**
      * Reads a show's feed. Returns null when the server says it hasn't changed since [stamp].
@@ -59,8 +45,8 @@ class PodcastApi {
         }
     }
 
-    private fun getText(url: String, headers: Map<String, String> = emptyMap()): String =
-        request(url, headers) { _, body ->
+    private fun getText(url: String): String =
+        request(url, emptyMap()) { _, body ->
             LimitedStream(body ?: throw IOException("The directory sent nothing."), MAX_DIRECTORY_BYTES)
                 .readBytes().toString(Charsets.UTF_8)
         }
@@ -69,12 +55,13 @@ class PodcastApi {
 
     private companion object {
         const val DIRECTORY = "https://api.podcastindex.org"
+        const val CHARTS = "https://raw.githubusercontent.com/jawsh207/Podcast/charts/charts.json"
         const val MAX_DIRECTORY_BYTES = 8L * 1024 * 1024
         const val MAX_FEED_BYTES = 80L * 1024 * 1024
     }
 }
 
-internal const val HTTP_USER_AGENT = "Podcast/1.1 (Android; +https://github.com/jawsh207/Podcast)"
+internal const val HTTP_USER_AGENT = "ListenPodcast/1.1 (Android; +https://github.com/jawsh207/Podcast)"
 internal const val HTTP_MAX_REDIRECTS = 12
 
 /** Shared timeout, redirect and header setup for directory, feed and download requests. */
@@ -94,7 +81,7 @@ internal fun redirectTarget(from: URL, location: String): URL {
 
 /**
  * A GET that follows redirects itself, so http links can lead to https. [read] gets the unpacked
- * body, or null when the server answered "not modified". Keys go to the first address only.
+ * body, or null when the server answered "not modified".
  */
 private fun <T> request(
     url: String,
@@ -102,15 +89,11 @@ private fun <T> request(
     read: (HttpURLConnection, InputStream?) -> T,
 ): T {
     var current = URL(url)
-    val firstHost = current.host
     repeat(HTTP_MAX_REDIRECTS) {
         val connection = current.openConnection() as HttpURLConnection
         connection.preparePodcastRequest(20_000, 25_000)
         connection.setRequestProperty("Accept-Encoding", "gzip")
-        headers.forEach { (name, value) ->
-            val secret = name == "Authorization" || name.startsWith("X-Auth")
-            if (!secret || current.host == firstHost) connection.setRequestProperty(name, value)
-        }
+        headers.forEach { (name, value) -> connection.setRequestProperty(name, value) }
         try {
             val code = connection.responseCode
             when {
@@ -121,8 +104,6 @@ private fun <T> request(
                     current = redirectTarget(current, location)
                     return@repeat
                 }
-                code == HttpURLConnection.HTTP_UNAUTHORIZED && "Authorization" in headers ->
-                    throw DirectoryKeyException()
                 code !in 200..299 -> throw IOException("The server returned HTTP $code.")
             }
             val packed = connection.contentEncoding.orEmpty().contains("gzip", ignoreCase = true)
@@ -150,7 +131,3 @@ internal class LimitedStream(source: InputStream, private val limit: Long) : Fil
         if (total > limit) throw IOException("The answer was too large.")
     }
 }
-
-internal fun sha1(text: String): String =
-    MessageDigest.getInstance("SHA-1").digest(text.toByteArray(Charsets.UTF_8))
-        .joinToString("") { "%02x".format(Locale.US, it.toInt() and 0xFF) }

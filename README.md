@@ -11,7 +11,7 @@ back and a player that shrinks into the mini player.
 
 - **Home**: carry on where you stopped, see new episodes and open the shows you follow. Until you
   follow something, it suggests a few shows. Pull down to refresh.
-- **Explore**: rows of shows for 16 topics, each with a full list.
+- **Explore**: well-known shows, then rows for 16 topics, each with a full list.
 - **Library**: downloads, recently played episodes and every show you follow.
 - **Search**: find shows by name or host, with past searches. Paste an RSS feed link to add it directly.
 - **Episode pages**: notes, progress and buttons, without disturbing what's playing.
@@ -20,13 +20,13 @@ back and a player that shrinks into the mini player.
   playing down to shrink it into the mini player.
 - **Downloads**: offline listening, on Wi-Fi only if you like.
 - **Settings**: theme, skip lengths, speed, refresh when the app opens, background updates (off,
-  every 6 or 12 hours, or every day), and an optional Podcast Index key.
+  every 6 or 12 hours, or every day).
 
 ## Screens
 
 | Home | Explore | Library |
 | --- | --- | --- |
-| Continue listening, your shows, new episodes | Topics, and trending with a key | Downloads, history, followed shows |
+| Continue listening, your shows, new episodes | Well-known shows, then topics | Downloads, history, followed shows |
 
 The search pill opens **Search**; the gear opens **Settings**. Tapping an episode opens its page;
 its play button plays it, and its menu queues, downloads or marks it. The mini player sits at the
@@ -38,12 +38,13 @@ The pictures in `docs/screenshots/` are from version 1.0 and need taking again.
 
 - The directory is [Podcast Index](https://podcastindex.org), an open, independent index. Apple's
   and Google's directories are not used.
-- **Search and topics need no key.** They use Podcast Index's keyless search, so a topic shows
-  shows that match its name, with the ones filed under it first.
-- **Trending charts need a free key**, which you can get at
-  [api.podcastindex.org](https://api.podcastindex.org) and enter in **Settings → Podcast Index
-  key**. Topics then use the index's charts too. No key ships with the app, because the index's
-  terms don't allow one in open-source code.
+- **Nothing needs a key.** Search uses Podcast Index's keyless search.
+- **The lists of well-known shows** on Explore are made by this project from open data. Once a week
+  `charts.yml` takes the shows from Podcast Index's public database, orders them by how often
+  people read their English Wikipedia articles (found through Wikidata), and publishes the result
+  on the `charts` branch. The app downloads that one file from GitHub. It shows what people are
+  curious about, not how many listen, and only covers shows with an article.
+- Each topic starts with its well-known shows and is filled up by searching for its name.
 - Episodes are read directly from each show's own RSS feed. A feed that hasn't changed isn't
   downloaded again.
 - No account, analytics or proprietary SDK is included.

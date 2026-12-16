@@ -5,7 +5,7 @@ package app.listen.podcast.data
  * index splits joint names such as "Health & Fitness" into separate words.
  */
 data class Topic(val name: String, val categories: List<String> = listOf(name)) {
-    /** The words to search for when browsing without a key. */
+    /** The words to search for. */
     val searchTerm: String get() = name.replace(" & ", " ")
 }
 
@@ -41,6 +41,12 @@ fun rankForTopic(topic: Topic, listings: List<DirectoryListing>): List<Podcast> 
     }
     val shown = if (filed.size >= MIN_FILED) filed else filed + others
     return shown.map { it.podcast }
+}
+
+/** The well-known shows of a topic first, then the ones the search found that aren't among them. */
+fun fillUp(wellKnown: List<Podcast>, found: List<Podcast>): List<Podcast> {
+    val shown = Followed(wellKnown)
+    return wellKnown + found.filterNot { it in shown }.distinctBy { it.id }
 }
 
 private const val MIN_FILED = 8

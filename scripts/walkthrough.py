@@ -183,6 +183,7 @@ def walk():
     tap("Explore")
     time.sleep(12)
     shot("explore")
+    note("well-known shows: " + ("loaded" if find("Well known") and find("Show all") else "not loaded"))
     note("directory: " + ("topics loaded from Podcast Index" if find("Show all") else
                           "no shows; on screen: " + " | ".join(words()[:12])))
     tap("Library")

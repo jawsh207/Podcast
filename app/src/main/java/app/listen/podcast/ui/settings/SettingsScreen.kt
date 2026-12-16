@@ -6,18 +6,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Balance
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.rounded.FastForward
@@ -32,7 +27,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -47,7 +41,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.listen.podcast.R
 import app.listen.podcast.data.BackgroundRefresh
@@ -71,7 +64,7 @@ private val SKIP_BACK_VALUES = listOf(10, 15, 30)
 private val SKIP_FORWARD_VALUES = listOf(15, 30, 45, 60)
 
 /** Which choice dialog is open, if any. */
-private enum class Dialog { Theme, SkipBack, SkipForward, Speed, Background, DirectoryKey }
+private enum class Dialog { Theme, SkipBack, SkipForward, Speed, Background }
 
 /**
  * Settings page with appearance, playback, update, download and about groups. Each group is a
@@ -88,7 +81,6 @@ fun SettingsScreen(
     onWifiOnly: (Boolean) -> Unit,
     onRefreshOnOpen: (Boolean) -> Unit,
     onBackgroundRefresh: (BackgroundRefresh) -> Unit,
-    onDirectoryKey: (key: String, secret: String) -> Unit,
     onBack: () -> Unit,
     onLicenses: () -> Unit,
 ) {
@@ -223,20 +215,6 @@ fun SettingsScreen(
                 )
             }
 
-            item(key = "directory") { SectionHeader(stringResource(R.string.settings_directory)) }
-            item(key = "directory-key") {
-                ListRow(
-                    Icons.Outlined.Key,
-                    stringResource(R.string.settings_directory_key),
-                    segmentShape(0, 1),
-                    row,
-                    summary = stringResource(
-                        if (settings.hasDirectoryKey) R.string.directory_key_set else R.string.directory_key_unset,
-                    ),
-                    onClick = { dialog = Dialog.DirectoryKey },
-                )
-            }
-
             item(key = "about") { SectionHeader(stringResource(R.string.settings_about)) }
             item(key = "licenses") {
                 ListRow(
@@ -296,55 +274,8 @@ fun SettingsScreen(
             onPick = { value -> BackgroundRefresh.entries.getOrNull(value)?.let(onBackgroundRefresh) },
             onDismiss = { dialog = null },
         )
-        Dialog.DirectoryKey -> DirectoryKeyDialog(settings, onDirectoryKey, onDismiss = { dialog = null })
         null -> Unit
     }
-}
-
-/** Takes the listener's own Podcast Index key and secret. Saving both empty removes them. */
-@Composable
-private fun DirectoryKeyDialog(
-    settings: Settings,
-    onSave: (key: String, secret: String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var key by remember { mutableStateOf(settings.directoryKey) }
-    var secret by remember { mutableStateOf(settings.directorySecret) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.settings_directory_key)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(stringResource(R.string.directory_key_body))
-                Spacer(Modifier.height(16.dp))
-                TextField(
-                    value = key,
-                    onValueChange = { key = it },
-                    label = { Text(stringResource(R.string.directory_key)) },
-                    singleLine = true,
-                )
-                Spacer(Modifier.height(8.dp))
-                TextField(
-                    value = secret,
-                    onValueChange = { secret = it },
-                    label = { Text(stringResource(R.string.directory_secret)) },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                // One without the other can't work.
-                enabled = key.isBlank() == secret.isBlank(),
-                onClick = {
-                    onSave(key, secret)
-                    onDismiss()
-                },
-            ) { Text(stringResource(R.string.save)) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
-    )
 }
 
 /** A settings row with a switch at the end; tapping anywhere on the row flips the switch. */

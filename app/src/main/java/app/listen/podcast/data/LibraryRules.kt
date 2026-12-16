@@ -126,10 +126,10 @@ fun StoredState.newEpisodes(limit: Int): List<Episode> =
         .sortedByDescending { it.publishedAt }
         .take(limit)
 
-/** Quick lookup of which shows are followed, for lists that show many of them. */
-class Followed(subscriptions: List<Podcast>) {
-    private val ids = subscriptions.map { it.id }.toSet()
-    private val feeds = subscriptions.map { feedKey(it.feedUrl) }.toSet()
+/** Quick lookup of whether a show is in a list, by id or feed; mostly the followed ones. */
+class Followed(shows: List<Podcast>) {
+    private val ids = shows.map { it.id }.toSet()
+    private val feeds = shows.map { feedKey(it.feedUrl) }.toSet()
 
     operator fun contains(podcast: Podcast): Boolean = podcast.id in ids || feedKey(podcast.feedUrl) in feeds
 }

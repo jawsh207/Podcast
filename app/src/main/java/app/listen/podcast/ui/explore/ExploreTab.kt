@@ -35,16 +35,14 @@ import app.listen.podcast.ui.components.ShowShelf
 import app.listen.podcast.ui.components.rememberTabListState
 
 /**
- * The Explore tab: a row of shows for each topic, from the open Podcast Index directory, with
- * what's trending on top when the listener has added a key. Rows load as they scroll into view.
+ * The Explore tab: a row of well-known shows, then one for each topic, filled up from the open
+ * Podcast Index directory. Rows load as they scroll into view.
  */
 @Composable
 fun ExploreTab(viewModel: PodcastViewModel, onOpen: (Screen) -> Unit, modifier: Modifier = Modifier) {
-    val stored by viewModel.stored.collectAsStateWithLifecycle()
     val explore by viewModel.explore.collectAsStateWithLifecycle()
     val list = rememberTabListState()
-    val hasKey = stored.settings.hasDirectoryKey
-    val rows: List<Topic?> = remember(hasKey) { if (hasKey) listOf<Topic?>(null) + TOPICS else TOPICS }
+    val rows = remember { listOf<Topic?>(null) + TOPICS }
 
     PullToRefreshBox(
         isRefreshing = explore.values.any { it.loading },
@@ -63,7 +61,7 @@ fun ExploreTab(viewModel: PodcastViewModel, onOpen: (Screen) -> Unit, modifier: 
     }
 }
 
-/** One topic's row of shows, or the trending row when [topic] is null. */
+/** One topic's row of shows, or the overall row of well-known shows when [topic] is null. */
 @Composable
 fun TopicShelf(viewModel: PodcastViewModel, topic: Topic?, onOpen: (Screen) -> Unit) {
     val stored by viewModel.stored.collectAsStateWithLifecycle()
@@ -72,11 +70,11 @@ fun TopicShelf(viewModel: PodcastViewModel, topic: Topic?, onOpen: (Screen) -> U
     val key = discoverKey(topic?.name)
     val shows = stored.discoverByTopic[key].orEmpty()
     val load = explore[key]
-    LaunchedEffect(key, ready, stored.settings.directoryKey) { if (ready) viewModel.loadTopic(topic) }
+    LaunchedEffect(key, ready) { if (ready) viewModel.loadTopic(topic) }
 
     Column {
         ShelfHeader(
-            topic?.name ?: stringResource(R.string.trending),
+            topic?.name ?: stringResource(R.string.well_known),
             onShowAll = if (shows.isEmpty()) null else ({ onOpen(Screen.TopicShows(topic?.name)) }),
         )
         when {
@@ -105,7 +103,7 @@ fun TopicScreen(
     val stored by viewModel.stored.collectAsStateWithLifecycle()
     val shows = stored.discoverByTopic[discoverKey(name)].orEmpty()
     val followed = remember(stored.subscriptions) { Followed(stored.subscriptions) }
-    Page(name ?: stringResource(R.string.trending), onBack, miniPlayer) { padding ->
+    Page(name ?: stringResource(R.string.well_known), onBack, miniPlayer) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 16.dp)) {
             items(shows, key = { it.id }) { show ->
                 ShowRow(

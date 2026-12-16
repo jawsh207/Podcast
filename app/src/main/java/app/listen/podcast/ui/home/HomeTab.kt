@@ -29,8 +29,8 @@ import app.listen.podcast.ui.components.ShowShelf
 import app.listen.podcast.ui.components.rememberTabListState
 import app.listen.podcast.ui.explore.TopicShelf
 
-/** Topics shown on Home until the listener follows a show or plays something. */
-private val STARTER_TOPICS = listOf("News", "Comedy", "True Crime")
+/** Explore rows shown on Home until the listener follows a show or plays something; null is the overall one. */
+private val STARTER_ROWS = listOf(null) + listOf("News", "Comedy", "True Crime").map(::topicNamed)
 
 /**
  * The Home tab: what to carry on with, new episodes and followed shows. Until there are any, it
@@ -50,7 +50,7 @@ fun HomeTab(viewModel: PodcastViewModel, onOpen: (Screen) -> Unit, modifier: Mod
         isRefreshing = refreshing,
         onRefresh = {
             if (starting) {
-                STARTER_TOPICS.mapNotNull(::topicNamed).forEach { viewModel.loadTopic(it, again = true) }
+                STARTER_ROWS.forEach { viewModel.loadTopic(it, again = true) }
             } else {
                 viewModel.refreshSubscriptions()
             }
@@ -110,8 +110,8 @@ fun HomeTab(viewModel: PodcastViewModel, onOpen: (Screen) -> Unit, modifier: Mod
                         modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 12.dp),
                     )
                 }
-                items(STARTER_TOPICS, key = { "topic:$it" }) { name ->
-                    TopicShelf(viewModel, topicNamed(name), onOpen)
+                items(STARTER_ROWS, key = { "topic:${it?.name}" }) { topic ->
+                    TopicShelf(viewModel, topic, onOpen)
                 }
             }
         }

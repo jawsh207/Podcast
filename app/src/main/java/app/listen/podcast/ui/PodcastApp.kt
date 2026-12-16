@@ -193,7 +193,6 @@ fun PodcastApp(viewModel: PodcastViewModel, openPlayerRequest: Int = 0) {
                 onWifiOnly = viewModel::setWifiOnly,
                 onRefreshOnOpen = viewModel::setRefreshOnOpen,
                 onBackgroundRefresh = viewModel::setBackgroundRefresh,
-                onDirectoryKey = viewModel::setDirectoryKey,
                 onBack = back,
                 onLicenses = { open(Screen.Licenses) },
             )
