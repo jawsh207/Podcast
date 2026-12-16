@@ -772,11 +772,12 @@ def backup():
     check(bool(find("Other Show") and find("Test Show")), "the shows are back")
     shot("restored")
     tap("Test Show")
-    check(wait_for("First Story", 20), "their episodes are read again")
+    check(wait_for("Second Story", 20), "their episodes are read again")
     home()
 
 
-PARTS = [queue, older_episodes, follow_and_undo, export_list, auto_download, links, widget, notification, backup]
+# Notifications come before automatic downloads: whichever is first starts the background check at once.
+PARTS = [queue, older_episodes, follow_and_undo, export_list, widget, notification, auto_download, links, backup]
 
 
 def annotate(kind, title, text):
