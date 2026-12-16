@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Balance
+import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Wifi
@@ -81,6 +82,7 @@ fun SettingsScreen(
     onWifiOnly: (Boolean) -> Unit,
     onRefreshOnOpen: (Boolean) -> Unit,
     onBackgroundRefresh: (BackgroundRefresh) -> Unit,
+    onImport: () -> Unit,
     onBack: () -> Unit,
     onLicenses: () -> Unit,
 ) {
@@ -212,6 +214,18 @@ fun SettingsScreen(
                     shape = segmentShape(0, 1),
                     modifier = row,
                     onChange = onWifiOnly,
+                )
+            }
+
+            item(key = "library") { SectionHeader(stringResource(R.string.settings_library)) }
+            item(key = "import") {
+                ListRow(
+                    Icons.Outlined.FileOpen,
+                    stringResource(R.string.settings_import),
+                    segmentShape(0, 1),
+                    row,
+                    summary = stringResource(R.string.settings_import_body),
+                    onClick = onImport,
                 )
             }
 

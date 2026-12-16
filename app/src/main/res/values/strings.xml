@@ -154,4 +154,15 @@
         <item quantity="one">Pausing in %d minute.</item>
         <item quantity="other">Pausing in %d minutes.</item>
     </plurals>
+    <string name="settings_library">Library</string>
+    <string name="settings_import">Import subscriptions</string>
+    <string name="settings_import_body">From an OPML file exported by another podcast app</string>
+    <string name="import_failed">That file could not be imported.</string>
+    <string name="import_empty">No podcasts found in that file.</string>
+    <string name="import_nothing_new">You already follow every show in that file.</string>
+    <plurals name="import_added">
+        <item quantity="one">Added %d show</item>
+        <item quantity="other">Added %d shows</item>
+    </plurals>
+
 </resources>

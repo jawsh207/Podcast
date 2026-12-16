@@ -15,6 +15,7 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -37,7 +38,12 @@ import app.listen.podcast.ui.components.rememberTabListState
 
 /** The Library tab: downloads and history at the top, then every followed show. */
 @Composable
-fun LibraryTab(viewModel: PodcastViewModel, onOpen: (Screen) -> Unit, modifier: Modifier = Modifier) {
+fun LibraryTab(
+    viewModel: PodcastViewModel,
+    onOpen: (Screen) -> Unit,
+    onImport: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val stored by viewModel.stored.collectAsStateWithLifecycle()
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val shows = remember(stored.subscriptions) { stored.subscriptions.sortedBy { it.title.lowercase() } }
@@ -79,6 +85,9 @@ fun LibraryTab(viewModel: PodcastViewModel, onOpen: (Screen) -> Unit, modifier: 
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 32.dp, vertical = 4.dp),
                 )
+                TextButton(onClick = onImport, modifier = Modifier.padding(horizontal = 20.dp)) {
+                    Text(stringResource(R.string.settings_import))
+                }
             }
         }
         items(shows, key = { it.id }) { show ->

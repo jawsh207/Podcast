@@ -169,8 +169,38 @@ def serve():
           xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel><title>Test Show</title>
           <itunes:author>Test Host</itunes:author><description>A show for testing.</description>%s%s
           </channel></rss>""" % (item.format("Second Story", "two", 2), item.format("First Story", "one", 1)))
+    with open(os.path.join(SITE, "feed.xml")) as feed, open(os.path.join(SITE, "other.xml"), "w") as other:
+        other.write(feed.read().replace("Test Show", "Other Show").replace("First Story", "Third Story"))
     server = http.server.ThreadingHTTPServer(("", 8123), partial(Files, directory=SITE))
     threading.Thread(target=server.serve_forever, daemon=True).start()
+
+
+def import_list():
+    """Imports a subscription list through Android's file picker, as someone switching apps would."""
+    path = os.path.join(SITE, "podcasts.opml")
+    with open(path, "w") as out:
+        out.write('<opml version="1.0"><body><outline text="Folder">'
+                  '<outline type="rss" text="Imported" xmlUrl="http://10.0.2.2:8123/other.xml?a=1&b=2"/>'
+                  '<outline type="rss" text="Test Show" xmlUrl="%s"/></outline></body></opml>' % FEED)
+    adb("push", path, "/sdcard/Download/podcasts.opml")
+    tap("Library")
+    tap("Settings")
+    for _ in range(3):
+        if find("Import subscriptions"):
+            break
+        shell("input swipe 540 1700 540 700 300")
+        time.sleep(2)
+    tap("Import subscriptions")
+    time.sleep(3)
+    if not wait_for("podcasts.opml", 8):
+        tap("Show roots")
+        tap("Downloads", last=True)
+    shot("file-picker")
+    tap("podcasts.opml")
+    check(wait_for("Added 1 show", 8), "importing follows only the show that is new")
+    back()
+    check(wait_for("Other Show", 20), "the imported show's details are read from its feed")
+    shot("library")
 
 
 def walk():
@@ -260,6 +290,7 @@ def walk():
 
     tap("Download")
     back()
+    import_list()
     tap("Library")
     tap("Downloads")
     note("download: " + " | ".join(words()[:12]))

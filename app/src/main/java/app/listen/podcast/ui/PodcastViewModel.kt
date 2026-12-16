@@ -1,6 +1,7 @@
 package app.listen.podcast.ui
 
 import android.app.Application
+import android.net.Uri
 import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -42,6 +43,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -72,6 +74,9 @@ data class HomeUiState(
 sealed interface AppEvent {
     data class OpenShow(val id: String) : AppEvent
     data class Message(@param:StringRes val text: Int) : AppEvent
+
+    /** An import added [added] shows, or none because they were all followed already. */
+    data class Imported(val added: Int) : AppEvent
 }
 
 class PodcastViewModel(application: Application) : AndroidViewModel(application) {
@@ -267,13 +272,36 @@ class PodcastViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch { errorOf { repository.refreshShow(podcast) } }
     }
 
-    fun refreshSubscriptions(quietly: Boolean = false) {
+    /** Follows the shows in an OPML file from another app, then reads their episodes. */
+    fun importSubscriptions(file: Uri) {
+        viewModelScope.launch {
+            val result = try {
+                repository.importOpml(file)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                message(R.string.import_failed)
+                return@launch
+            }
+            if (result.found == 0) {
+                message(R.string.import_empty)
+                return@launch
+            }
+            _events.send(AppEvent.Imported(result.added.size))
+            if (result.added.isEmpty()) return@launch
+            _refreshing.first { !it }
+            refreshSubscriptions(only = result.added)
+        }
+    }
+
+    /** Looks for new episodes of every followed show, or of [only] these. */
+    fun refreshSubscriptions(quietly: Boolean = false, only: List<Podcast>? = null) {
         if (_refreshing.value) return
         if (stored.value.subscriptions.isEmpty()) return
         _refreshing.value = true
         viewModelScope.launch {
             try {
-                val result = repository.refreshSubscriptions()
+                val result = repository.refreshSubscriptions(only)
                 when {
                     quietly || result.failed == 0 -> Unit
                     result.updated == 0 -> message(R.string.refresh_failed)

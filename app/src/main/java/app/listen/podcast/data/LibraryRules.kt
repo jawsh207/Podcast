@@ -72,6 +72,21 @@ internal fun StoredState.subscribed(podcast: Podcast, at: Long): StoredState {
     return copy(subscriptions = subscriptions + show).withShow(show)
 }
 
+/** Follows every show in [shows] that isn't followed yet. Details already known are kept. */
+internal fun StoredState.withImported(shows: List<Podcast>, at: Long): StoredState {
+    val followed = Followed(subscriptions)
+    val cached = podcastCache.values.associateBy { feedKey(it.feedUrl) }
+    val added = shows.distinctBy { feedKey(it.feedUrl) }
+        .filterNot { it in followed }
+        .map { show ->
+            val known = cached[feedKey(show.feedUrl)]
+            (if (known == null) show else mergePodcast(show, known).copy(id = known.id)).copy(subscribedAt = at)
+        }
+        .distinctBy { it.id }
+    if (added.isEmpty()) return this
+    return copy(subscriptions = subscriptions + added, podcastCache = podcastCache + added.associateBy { it.id })
+}
+
 /** Unfollows [podcast]. Its episodes stay while it is among the most recently used shows. */
 internal fun StoredState.unsubscribed(podcast: Podcast): StoredState {
     val gone = subscriptions.filter { it.sameShow(podcast) }

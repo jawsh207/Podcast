@@ -1,6 +1,7 @@
 package app.listen.podcast.data
 
 import android.content.Context
+import android.net.Uri
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -19,8 +20,12 @@ import kotlinx.coroutines.withContext
 /** How a refresh of the followed shows went. */
 data class RefreshResult(val updated: Int, val failed: Int)
 
+/** How an import went: the shows it added, and how many the file had in all. */
+data class ImportResult(val added: List<Podcast>, val found: Int)
+
 /** One place for the directory, RSS feeds, the saved library and downloads. */
 class PodcastRepository private constructor(context: Context) {
+    private val appContext = context.applicationContext
     private val store = PodcastStore.get(context)
     private val api = PodcastApi()
 
@@ -119,6 +124,22 @@ class PodcastRepository private constructor(context: Context) {
         return save(feed, stamp)
     }
 
+    /** Follows the shows in an OPML file. Their episodes still have to be read from their feeds. */
+    suspend fun importOpml(file: Uri): ImportResult = withContext(Dispatchers.IO) {
+        load()
+        val input = appContext.contentResolver.openInputStream(file) ?: throw IOException("The file could not be opened.")
+        val shows = input.use(OpmlParser::parse)
+        val now = System.currentTimeMillis()
+        var added = emptyList<Podcast>()
+        val saved = store.update { current ->
+            current.withImported(shows, now).also { next ->
+                added = next.subscriptions.drop(current.subscriptions.size)
+            }
+        }
+        if (!saved) throw IOException("The shows could not be saved.")
+        ImportResult(added, shows.size)
+    }
+
     private suspend fun save(feed: FeedResult, stamp: FeedStamp): FeedResult {
         var result = feed
         store.update { current ->
@@ -136,14 +157,14 @@ class PodcastRepository private constructor(context: Context) {
     }
 
     /**
-     * Refreshes every followed show, up to four at a time. Shows that fail keep their saved
+     * Refreshes [shows], or every followed show, up to four at a time. Shows that fail keep their saved
      * episodes.
      */
-    suspend fun refreshSubscriptions(): RefreshResult {
+    suspend fun refreshSubscriptions(shows: List<Podcast>? = null): RefreshResult {
         load()
         val gate = Semaphore(4)
         val results = coroutineScope {
-            state.value.subscriptions.map { podcast ->
+            (shows ?: state.value.subscriptions).map { podcast ->
                 async {
                     gate.withPermit {
                         try {

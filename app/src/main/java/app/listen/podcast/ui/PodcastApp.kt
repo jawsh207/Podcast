@@ -74,6 +74,7 @@ import app.listen.podcast.ui.components.LocalTabTaps
 import app.listen.podcast.ui.components.MiniArtworkAnchor
 import app.listen.podcast.ui.components.MiniPlayer
 import app.listen.podcast.ui.components.SearchPill
+import app.listen.podcast.ui.components.rememberOpmlPicker
 import app.listen.podcast.ui.episode.EpisodeScreen
 import app.listen.podcast.ui.explore.ExploreTab
 import app.listen.podcast.ui.explore.TopicScreen
@@ -161,15 +162,27 @@ fun PodcastApp(viewModel: PodcastViewModel, openPlayerRequest: Int = 0) {
                     snackbar.currentSnackbarData?.dismiss()
                     snackbar.showSnackbar(context.getString(event.text))
                 }
+                is AppEvent.Imported -> launch {
+                    snackbar.currentSnackbarData?.dismiss()
+                    snackbar.showSnackbar(
+                        if (event.added == 0) {
+                            context.getString(R.string.import_nothing_new)
+                        } else {
+                            context.resources.getQuantityString(R.plurals.import_added, event.added, event.added)
+                        },
+                    )
+                }
             }
         }
     }
+
+    val importFile = rememberOpmlPicker(viewModel::importSubscriptions)
 
     val miniPlayer: @Composable () -> Unit = { MiniPlayer(viewModel, onOpen = showPlayer) }
 
     val screenContent: @Composable (Screen) -> Unit = { screen ->
         when (screen) {
-            Screen.Home -> Home(viewModel, open, miniPlayer, backEnabled = stack.size == 1)
+            Screen.Home -> Home(viewModel, open, importFile, miniPlayer, backEnabled = stack.size == 1)
             Screen.Search -> SearchScreen(viewModel, back, open, miniPlayer)
             is Screen.Show -> ShowScreen(viewModel, screen.id, back, open, miniPlayer)
             is Screen.Episode -> EpisodeScreen(viewModel, screen.id, back, open, miniPlayer)
@@ -193,6 +206,7 @@ fun PodcastApp(viewModel: PodcastViewModel, openPlayerRequest: Int = 0) {
                 onWifiOnly = viewModel::setWifiOnly,
                 onRefreshOnOpen = viewModel::setRefreshOnOpen,
                 onBackgroundRefresh = viewModel::setBackgroundRefresh,
+                onImport = importFile,
                 onBack = back,
                 onLicenses = { open(Screen.Licenses) },
             )
@@ -245,6 +259,7 @@ fun PodcastApp(viewModel: PodcastViewModel, openPlayerRequest: Int = 0) {
 private fun Home(
     viewModel: PodcastViewModel,
     open: (Screen) -> Unit,
+    importFile: () -> Unit,
     miniPlayer: @Composable () -> Unit,
     backEnabled: Boolean,
 ) {
@@ -310,7 +325,7 @@ private fun Home(
                 when (tab) {
                     Tab.Home -> HomeTab(viewModel, open, Modifier.padding(padding))
                     Tab.Explore -> ExploreTab(viewModel, open, Modifier.padding(padding))
-                    Tab.Library -> LibraryTab(viewModel, open, Modifier.padding(padding))
+                    Tab.Library -> LibraryTab(viewModel, open, importFile, Modifier.padding(padding))
                 }
             }
         }

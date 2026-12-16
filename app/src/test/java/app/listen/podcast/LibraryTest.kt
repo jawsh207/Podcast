@@ -14,6 +14,7 @@ import app.listen.podcast.data.newEpisodes
 import app.listen.podcast.data.subscribed
 import app.listen.podcast.data.unsubscribed
 import app.listen.podcast.data.withFeed
+import app.listen.podcast.data.withImported
 import app.listen.podcast.data.withProgress
 import app.listen.podcast.data.withRecent
 import app.listen.podcast.data.withSearch
@@ -145,6 +146,26 @@ class LibraryTest {
         assertFalse("e1" in state.positions)
         assertTrue("e1" in state.playedIds)
         assertTrue("new" in state.positions)
+    }
+
+    @Test
+    fun importingFollowsOnlyNewShowsAndKeepsWhatIsKnown() {
+        val state = StoredState(
+            subscriptions = listOf(show("itunes:1", "https://e.com/followed")),
+            podcastCache = mapOf("itunes:2" to show("itunes:2", "https://e.com/known").copy(author = "Host")),
+        )
+        val next = state.withImported(
+            listOf(
+                show("feed:a", "http://www.e.com/followed/"), show("feed:b", "https://e.com/known"),
+                show("feed:c", "https://e.com/new"), show("feed:d", "http://e.com/new"),
+            ),
+            at = 7L,
+        )
+        assertEquals(listOf("itunes:1", "itunes:2", "feed:c"), next.subscriptions.map { it.id })
+        assertEquals("Host", next.subscriptions[1].author)
+        assertEquals(listOf(7L, 7L), next.subscriptions.drop(1).map { it.subscribedAt })
+        assertTrue("feed:c" in next.podcastCache)
+        assertTrue(next === next.withImported(listOf(show("feed:z", "https://e.com/new")), at = 9L))
     }
 
     @Test

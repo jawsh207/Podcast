@@ -13,6 +13,8 @@ back and a player that shrinks into the mini player.
   follow something, it suggests a few shows. Pull down to refresh.
 - **Explore**: well-known shows, then rows for 16 topics, each with a full list.
 - **Library**: downloads, recently played episodes and every show you follow.
+- **Import**: bring your subscriptions over from another podcast app with an OPML file, from
+  Settings or an empty Library.
 - **Search**: find shows by name or host, with past searches. Paste an RSS feed link to add it directly.
 - **Episode pages**: notes, progress and buttons, without disturbing what's playing.
 - **Playback**: background playback, a queue, a sleep timer (minutes or end of episode), speed (1x
@@ -108,6 +110,7 @@ storage permission is needed: downloads go in the app's own external files folde
 
 - `data/PodcastApi.kt`, `DirectoryParser.kt`, `Topics.kt`: the Podcast Index directory and feed requests.
 - `data/FeedParser.kt`: streaming RSS and Atom parsing, dates, durations and HTML cleanup.
+- `data/OpmlParser.kt`: subscription lists from other podcast apps.
 - `data/LibraryRules.kt`, `CacheMerge.kt`: how the library changes, as plain tested functions.
 - `data/LibraryFiles.kt`, `StoreJson.kt`, `PodcastStore.kt`: saving the library and settings.
 - `data/Downloads.kt`: offline episodes through Android's DownloadManager.
