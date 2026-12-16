@@ -254,8 +254,9 @@ def walk():
     shot("show")
     home()
     check(wait_for("Your shows"), "Home shows the followed show")
+    tap("Library")
     tap("Test Show")
-    check(wait_for("Subscribed"), "the show opens from Home")
+    check(wait_for("Subscribed"), "the show opens from Library")
 
     shell("input swipe 540 1700 540 700 300")
     time.sleep(2)
@@ -286,6 +287,34 @@ def walk():
     back()
     home()
     check(bool(find("Continue listening")), "Home shows what was just played without scrolling")
+    shot("home-after-playing")
+
+    # The same for the row itself: the second episode must be the first card, fully in view.
+    tap("Library")
+    tap("Test Show")
+    wait_for("Subscribed")
+    shell("input swipe 540 1700 540 700 300")
+    time.sleep(2)
+    tap("Second Story")
+    tap("Play")
+    time.sleep(5)
+    tap("Second Story", last=True)
+    wait_for("Now playing")
+    tap("Skip forward 30 seconds")
+    time.sleep(8)
+    home()
+    cards = [n for n in nodes() if n.get("text") in ("First Story", "Second Story")]
+    check(bool(cards) and cards[0].get("text") == "Second Story", "the newest episode comes first in its row")
+    shot("home-after-second")
+    tap("Library")
+    tap("Test Show")
+    wait_for("Subscribed")
+    shell("input swipe 540 1700 540 700 300")
+    time.sleep(2)
+    tap("First Story")
+    tap("Resume")
+    time.sleep(6)
+    home()
 
     # Swipe the app away while it plays, stop it a little later, and see where it carries on.
     task = re.search(r"taskId=(\d+)[^\n]*" + PACKAGE, shell("am stack list")) or \
