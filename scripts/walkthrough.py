@@ -168,7 +168,7 @@ def back():
 def home():
     """Back to the Home tab from wherever we are."""
     for _ in range(4):
-        if wait_for("Library", 2):
+        if wait_for("Explore", 2):
             break
         back()
     tap("Home")
@@ -617,9 +617,10 @@ def widget():
     """Adds the widget from Settings and plays from it."""
     home()
     tap("Settings")
-    shell("input swipe 540 700 540 1700 200")
-    time.sleep(1)
-    if not scroll_to("Add home-screen widget", 2):
+    for _ in range(3):  # It opens where it was left.
+        shell("input swipe 540 900 540 1900 200")
+        time.sleep(1)
+    if not find("Add home-screen widget"):
         note("widget: this home screen can't be asked to add one")
         return
     tap("Add home-screen widget")
