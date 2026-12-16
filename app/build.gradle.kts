@@ -23,7 +23,7 @@ android {
         minSdk = 36 // Android 16
         targetSdk = 36
         versionCode = System.getenv("PODCAST_VERSION_CODE")?.toIntOrNull() ?: 1
-        versionName = System.getenv("PODCAST_VERSION_NAME")?.removePrefix("v") ?: "0.1.0"
+        versionName = System.getenv("PODCAST_VERSION_NAME")?.removePrefix("v") ?: "0.1.1"
     }
 
     signingConfigs {
