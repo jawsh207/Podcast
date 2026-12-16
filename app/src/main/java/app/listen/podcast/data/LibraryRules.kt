@@ -8,6 +8,9 @@ internal const val MAX_RECENT = 100
 internal const val MAX_PROGRESS = 5_000
 internal const val MAX_SEARCHES = 10
 
+/** A show that publishes many episodes at once only has this many downloaded by itself. */
+internal const val MAX_AUTO_DOWNLOADS = 3
+
 /** Finds a saved copy of the show by id, or by its feed link when it came from another source. */
 internal fun StoredState.findKnownShow(podcast: Podcast): Podcast? {
     subscriptions.firstOrNull { it.id == podcast.id }?.let { return it }
@@ -158,6 +161,52 @@ internal fun StoredState.arrivedSince(before: StoredState): List<Episode> =
         val newest = before.episodesByPodcast[show.id].orEmpty().maxOfOrNull { it.publishedAt } ?: return@flatMap emptyList()
         episodesByPodcast[show.id].orEmpty().filter { it.publishedAt > newest && it.id !in playedIds }
     }.sortedByDescending { it.publishedAt }
+
+/** The episodes that came out since [before] and should be downloaded without being asked. */
+internal fun StoredState.toDownloadSince(before: StoredState): List<Episode> {
+    if (!settings.autoDownloadAll && autoDownload.isEmpty()) return emptyList()
+    val known = downloads.map { it.episode.id }.toSet()
+    return arrivedSince(before)
+        .filter { settings.autoDownloadAll || it.podcastId in autoDownload }
+        .groupBy { it.podcastId }
+        .flatMap { (_, episodes) -> episodes.take(MAX_AUTO_DOWNLOADS) }
+        .filter { it.id !in known }
+}
+
+/**
+ * Downloads to delete because they were played to the end after being downloaded. The ones in
+ * [loaded] are left alone, since the player may still have their files open.
+ */
+internal fun StoredState.finishedDownloads(loaded: List<Episode> = queue): List<String> {
+    if (!settings.deleteFinished || downloads.isEmpty()) return emptyList()
+    val inUse = loaded.map { it.id }.toSet()
+    return downloads.filter {
+        val id = it.episode.id
+        id in playedIds && id !in inUse && (lastPlayed[id] ?: 0L) >= it.requestedAt
+    }.map { it.episode.id }
+}
+
+/** The library as it was in a backup. Downloads stay, and so do episodes of shows that are in both. */
+internal fun StoredState.restored(backup: StoredState): StoredState {
+    val followed = Followed(backup.subscriptions)
+    val ids = backup.subscriptions.map { it.id }.toSet()
+    // A show can be known here under another id than in the backup. The backup's progress needs its own.
+    val renamed = (podcastCache.values + subscriptions).filter { it in followed && it.id !in ids }.map { it.id }.toSet()
+    return copy(
+        subscriptions = backup.subscriptions,
+        podcastCache = podcastCache - renamed + backup.subscriptions.associateBy { it.id },
+        episodesByPodcast = episodesByPodcast - renamed,
+        feedStamps = feedStamps - renamed,
+        autoDownload = backup.autoDownload,
+        playedIds = backup.playedIds,
+        positions = backup.positions,
+        lastPlayed = backup.lastPlayed,
+        recent = backup.recent,
+        queue = backup.queue,
+        searches = backup.searches,
+        settings = backup.settings,
+    ).withoutOldShows()
+}
 
 /** Quick lookup of whether a show is in a list, by id or feed; mostly the followed ones. */
 class Followed(shows: List<Podcast>) {

@@ -53,6 +53,9 @@ class PodcastApi {
         }
     }
 
+    /** The feed link that the web page at [url] names, or null when it names none. */
+    fun feedNamedOnPage(url: String): String? = feedNamedBy(getText(url), url)
+
     private fun getText(url: String): String =
         request(url, emptyMap()) { _, body ->
             LimitedStream(body ?: throw IOException("The directory sent nothing."), MAX_DIRECTORY_BYTES)

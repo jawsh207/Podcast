@@ -185,6 +185,20 @@ class PlaybackController(context: Context, scope: CoroutineScope) {
         if (target != index) player.moveMediaItem(index, target)
     }
 
+    /** Stops and lets go of everything loaded. */
+    fun clear() = withController { player ->
+        player.pause()
+        player.stop()
+        player.clearMediaItems()
+    }
+
+    /** Loads [episodes] with their downloaded files, paused, when nothing else is loaded. */
+    fun load(episodes: List<Pair<Episode, File?>>, startPositionMs: Long, speed: Float) = withController { player ->
+        if (player.mediaItemCount > 0 || episodes.isEmpty()) return@withController
+        player.setMediaItems(episodes.map { (episode, file) -> playableItem(episode, file) }, 0, startPositionMs)
+        player.setPlaybackSpeed(speed)
+    }
+
     fun removeFromQueue(item: QueueItem) = withController { player ->
         indexOf(player, item)?.let(player::removeMediaItem)
     }

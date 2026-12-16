@@ -19,8 +19,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -99,7 +102,13 @@ fun ShowScreen(
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
                 if (podcast != null) {
                     item(key = "header") {
-                        ShowHeader(podcast, subscription != null) { viewModel.toggleSubscription(podcast) }
+                        ShowHeader(
+                            podcast,
+                            followed = subscription != null,
+                            downloads = stored.settings.autoDownloadAll || id in stored.autoDownload,
+                            onToggleFollow = { viewModel.toggleSubscription(podcast) },
+                            onToggleDownloads = { viewModel.toggleAutoDownload(podcast.copy(id = id)) },
+                        )
                     }
                 }
                 load?.error?.let { error ->
@@ -167,7 +176,13 @@ private fun OlderButton(older: OlderEpisodes?, onLoad: () -> Unit) {
 }
 
 @Composable
-private fun ShowHeader(podcast: Podcast, followed: Boolean, onToggleFollow: () -> Unit) {
+private fun ShowHeader(
+    podcast: Podcast,
+    followed: Boolean,
+    downloads: Boolean,
+    onToggleFollow: () -> Unit,
+    onToggleDownloads: () -> Unit,
+) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -183,6 +198,14 @@ private fun ShowHeader(podcast: Podcast, followed: Boolean, onToggleFollow: () -
         Spacer(Modifier.height(16.dp))
         if (followed) {
             FilledTonalButton(onClick = onToggleFollow) { FollowLabel(Icons.Rounded.Check, R.string.subscribed) }
+            FilterChip(
+                selected = downloads,
+                onClick = onToggleDownloads,
+                label = { Text(stringResource(R.string.auto_download)) },
+                leadingIcon = {
+                    Icon(if (downloads) Icons.Rounded.DownloadDone else Icons.Rounded.Download, null, Modifier.size(18.dp))
+                },
+            )
         } else {
             Button(onClick = onToggleFollow) { FollowLabel(Icons.Rounded.Add, R.string.subscribe) }
         }

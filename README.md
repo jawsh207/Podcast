@@ -34,7 +34,11 @@ on the `screenshots` branch, to be looked over before they're copied here.
 - **Playback**: background playback, a sleep timer (minutes or end of episode), speed (1x
   to 2x), and skip lengths that also apply to the notification and headset buttons. Drag Now
   playing down to shrink it into the mini player.
-- **Downloads**: offline listening, on Wi-Fi only if you like.
+- **Downloads**: offline listening, on Wi-Fi only if you like. New episodes can download by themselves,
+  for every show or the ones you choose, and go away once they're played.
+- **Podcast links**: opens `feed://` and `podcast://` links, and feed or show links shared from other apps.
+- **Backup**: save your shows, progress, history, queue and settings to one file, and restore it on
+  another phone. Keep the file to yourself if you follow private feeds: their links are in it.
 - **Settings**: theme, skip lengths, speed, refresh when the app opens, background updates (off,
   every 6 or 12 hours, or every day).
 
@@ -164,6 +168,8 @@ downloads go in the app's own external files folder.
 - `data/PodcastApi.kt`, `DirectoryParser.kt`, `Topics.kt`: the Podcast Index directory and feed requests.
 - `data/FeedParser.kt`: streaming RSS and Atom parsing, dates, durations and HTML cleanup.
 - `data/OpmlParser.kt`, `OpmlWriter.kt`: subscription lists from and for other podcast apps.
+- `data/Links.kt`: finds the feed behind a link from another app.
+- `data/Backup.kt`: the backup file.
 - `data/Chapters.kt`, `playback/AudioChapters.kt`: chapters from feeds and from audio files.
 - `data/LibraryRules.kt`, `CacheMerge.kt`: how the library changes, as plain tested functions.
 - `data/LibraryFiles.kt`, `StoreJson.kt`, `PodcastStore.kt`: saving the library and settings.

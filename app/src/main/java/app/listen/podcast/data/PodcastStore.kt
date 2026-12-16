@@ -98,6 +98,8 @@ class PodcastStore private constructor(private val context: Context) {
             preferences[Keys.REFRESH_ON_OPEN] = settings.refreshOnOpen
             preferences[Keys.BACKGROUND_REFRESH] = settings.backgroundRefresh.name
             preferences[Keys.NOTIFY] = settings.notifyNewEpisodes
+            preferences[Keys.AUTO_DOWNLOAD_ALL] = settings.autoDownloadAll
+            preferences[Keys.DELETE_FINISHED] = settings.deleteFinished
         }
     }
 
@@ -127,6 +129,8 @@ class PodcastStore private constructor(private val context: Context) {
         backgroundRefresh = BackgroundRefresh.entries.firstOrNull { it.name == this[Keys.BACKGROUND_REFRESH] }
             ?: BackgroundRefresh.Off,
         notifyNewEpisodes = this[Keys.NOTIFY] ?: false,
+        autoDownloadAll = this[Keys.AUTO_DOWNLOAD_ALL] ?: false,
+        deleteFinished = this[Keys.DELETE_FINISHED] ?: false,
     )
 
     private object Keys {
@@ -138,5 +142,7 @@ class PodcastStore private constructor(private val context: Context) {
         val REFRESH_ON_OPEN = booleanPreferencesKey("refresh_on_open")
         val BACKGROUND_REFRESH = stringPreferencesKey("background_refresh")
         val NOTIFY = booleanPreferencesKey("notify_new_episodes")
+        val AUTO_DOWNLOAD_ALL = booleanPreferencesKey("auto_download_all")
+        val DELETE_FINISHED = booleanPreferencesKey("delete_finished")
     }
 }

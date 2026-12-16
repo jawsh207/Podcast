@@ -11,12 +11,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoDelete
+import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Balance
+import androidx.compose.material.icons.outlined.DownloadForOffline
 import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.SaveAlt
+import androidx.compose.material.icons.outlined.SettingsBackupRestore
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.rounded.FastForward
@@ -89,6 +93,10 @@ fun SettingsScreen(
     onNotify: (Boolean) -> Unit,
     onImport: () -> Unit,
     onExport: () -> Unit,
+    onAutoDownloadAll: (Boolean) -> Unit,
+    onDeleteFinished: (Boolean) -> Unit,
+    onBackUp: () -> Unit,
+    onRestore: () -> Unit,
     onBack: () -> Unit,
     onLicenses: () -> Unit,
 ) {
@@ -241,9 +249,31 @@ fun SettingsScreen(
                     title = stringResource(R.string.settings_wifi_only),
                     summary = stringResource(R.string.settings_wifi_only_body),
                     checked = settings.wifiOnlyDownloads,
-                    shape = segmentShape(0, 1),
+                    shape = segmentShape(0, 3),
                     modifier = row,
                     onChange = onWifiOnly,
+                )
+            }
+            item(key = "auto-download") {
+                SwitchRow(
+                    icon = Icons.Outlined.DownloadForOffline,
+                    title = stringResource(R.string.settings_auto_download),
+                    summary = stringResource(R.string.settings_auto_download_body),
+                    checked = settings.autoDownloadAll,
+                    shape = segmentShape(1, 3),
+                    modifier = row,
+                    onChange = onAutoDownloadAll,
+                )
+            }
+            item(key = "delete-finished") {
+                SwitchRow(
+                    icon = Icons.Outlined.AutoDelete,
+                    title = stringResource(R.string.settings_delete_finished),
+                    summary = stringResource(R.string.settings_delete_finished_body),
+                    checked = settings.deleteFinished,
+                    shape = segmentShape(2, 3),
+                    modifier = row,
+                    onChange = onDeleteFinished,
                 )
             }
 
@@ -252,7 +282,7 @@ fun SettingsScreen(
                 ListRow(
                     Icons.Outlined.FileOpen,
                     stringResource(R.string.settings_import),
-                    segmentShape(0, 2),
+                    segmentShape(0, 4),
                     row,
                     summary = stringResource(R.string.settings_import_body),
                     onClick = onImport,
@@ -262,10 +292,30 @@ fun SettingsScreen(
                 ListRow(
                     Icons.Outlined.SaveAlt,
                     stringResource(R.string.settings_export),
-                    segmentShape(1, 2),
+                    segmentShape(1, 4),
                     row,
                     summary = stringResource(R.string.settings_export_body),
                     onClick = onExport,
+                )
+            }
+            item(key = "back-up") {
+                ListRow(
+                    Icons.Outlined.Backup,
+                    stringResource(R.string.settings_backup),
+                    segmentShape(2, 4),
+                    row,
+                    summary = stringResource(R.string.settings_backup_body),
+                    onClick = onBackUp,
+                )
+            }
+            item(key = "restore") {
+                ListRow(
+                    Icons.Outlined.SettingsBackupRestore,
+                    stringResource(R.string.settings_restore),
+                    segmentShape(3, 4),
+                    row,
+                    summary = stringResource(R.string.settings_restore_body),
+                    onClick = onRestore,
                 )
             }
 

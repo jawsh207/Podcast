@@ -47,8 +47,11 @@ class Downloads internal constructor(context: Context, private val store: Podcas
     /** Downloads being set up, before DownloadManager has them. */
     private val starting = ConcurrentHashMap<String, Job>()
 
-    /** Downloads [episode], or tries again after a failure. Does nothing when it's already on its way. */
-    fun start(episode: Episode) {
+    /**
+     * Downloads [episode], or tries again after a failure. Does nothing when it's already on its way.
+     * With [quietly] Android doesn't announce that it's done, for downloads nobody asked for just now.
+     */
+    fun start(episode: Episode, quietly: Boolean = false) {
         val id = episode.id
         val state = _progress.value[id]?.state
         if (state != null && state != DownloadState.Failed) return
@@ -56,7 +59,7 @@ class Downloads internal constructor(context: Context, private val store: Podcas
             try {
                 store.load()
                 forget(id)
-                enqueue(episode)
+                enqueue(episode, quietly)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -165,7 +168,7 @@ class Downloads internal constructor(context: Context, private val store: Podcas
         else -> "Download failed."
     }
 
-    private suspend fun enqueue(episode: Episode) {
+    private suspend fun enqueue(episode: Episode, quietly: Boolean) {
         val directory = appContext.getExternalFilesDir(Environment.DIRECTORY_PODCASTS)
             ?: throw IOException("Storage is not available.")
         runCatching { File(directory, ".nomedia").createNewFile() }
@@ -176,7 +179,13 @@ class Downloads internal constructor(context: Context, private val store: Podcas
             .setTitle(episode.title)
             .setDescription(episode.podcastTitle)
             .setMimeType(mimeTypeFor(extension))
-            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            .setNotificationVisibility(
+                if (quietly) {
+                    DownloadManager.Request.VISIBILITY_VISIBLE
+                } else {
+                    DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
+                },
+            )
             .setDestinationInExternalFilesDir(appContext, Environment.DIRECTORY_PODCASTS, name)
             .setAllowedOverMetered(!store.state.value.settings.wifiOnlyDownloads)
             .setAllowedOverRoaming(false)

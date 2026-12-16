@@ -8,6 +8,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.listen.podcast.R
 import app.listen.podcast.data.BackgroundRefresh
+import app.listen.podcast.data.BackupContents
+import app.listen.podcast.data.BackupProblem
 import app.listen.podcast.data.Chapter
 import app.listen.podcast.data.Episode
 import app.listen.podcast.data.PLAYBACK_SPEEDS
@@ -23,6 +25,7 @@ import app.listen.podcast.data.friendlyError
 import app.listen.podcast.data.hasFeedUrl
 import app.listen.podcast.data.isFeedUrl
 import app.listen.podcast.data.newEpisodes
+import app.listen.podcast.data.queueToRestore
 import app.listen.podcast.data.sameShow
 import app.listen.podcast.data.startPositionOf
 import app.listen.podcast.data.subscribed
@@ -89,6 +92,9 @@ sealed interface AppEvent {
     /** A message with a number in it. */
     data class Count(@param:PluralsRes val text: Int, val count: Int) : AppEvent
 
+    /** Something went wrong, already put into words. */
+    data class Problem(val text: String) : AppEvent
+
     /** [show] was unfollowed, which can still be undone. */
     data class Unfollowed(val show: Podcast) : AppEvent
 }
@@ -140,6 +146,11 @@ class PodcastViewModel(application: Application) : AndroidViewModel(application)
     /** The chapters of the episode in the player, or none. */
     val chapters: StateFlow<List<Chapter>> = _chapters.asStateFlow()
 
+    private val _backup = MutableStateFlow<BackupContents?>(null)
+
+    /** A backup that was opened and is waiting for a yes before it replaces the library. */
+    val backup: StateFlow<BackupContents?> = _backup.asStateFlow()
+
     private val _refreshing = MutableStateFlow(false)
     val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
 
@@ -152,6 +163,7 @@ class PodcastViewModel(application: Application) : AndroidViewModel(application)
     private val loadedTopics = mutableSetOf<String>()
     private var searchJob: Job? = null
     private var feedJob: Job? = null
+    private var linkJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -280,6 +292,21 @@ class PodcastViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    /** Opens the show behind a link from another app. It isn't followed unless the listener does so. */
+    fun openLink(text: String) {
+        linkJob?.cancel()
+        message(R.string.opening_link)
+        linkJob = viewModelScope.launch {
+            try {
+                _events.send(AppEvent.OpenShow(repository.openLink(text).podcast.id))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _events.send(AppEvent.Problem(friendlyError(error)))
+            }
+        }
+    }
+
     // ---- Shows ----
 
     /** Gets a show ready to open and looks for new episodes. Returns the id to open it by. */
@@ -374,6 +401,69 @@ class PodcastViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun nothingToExport() = message(R.string.export_empty)
+
+    /** Saves the library and settings to [file]. */
+    fun backUp(file: Uri) {
+        viewModelScope.launch {
+            try {
+                _events.send(AppEvent.Count(R.plurals.backed_up, repository.backUp(file)))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                message(R.string.backup_failed)
+            }
+        }
+    }
+
+    /** Opens a backup and asks whether to restore it, through [backup]. */
+    fun openBackup(file: Uri) {
+        viewModelScope.launch {
+            try {
+                _backup.value = repository.readBackup(file)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (problem: BackupProblem) {
+                message(if (problem.newer) R.string.backup_newer else R.string.backup_not_one)
+            } catch (_: Exception) {
+                message(R.string.backup_unreadable)
+            }
+        }
+    }
+
+    fun closeBackup() {
+        _backup.value = null
+    }
+
+    /** Replaces everything with the opened backup, then reads the shows' episodes from their feeds. */
+    fun restoreBackup(notificationsAllowed: Boolean) {
+        val opened = _backup.value ?: return
+        _backup.value = null
+        val settings = opened.state.settings
+        val usable = settings.copy(notifyNewEpisodes = settings.notifyNewEpisodes && notificationsAllowed)
+        viewModelScope.launch {
+            repository.load()
+            controller.clear()
+            // The player's last position and empty queue are saved first, so they can't replace the backup's.
+            delay(500)
+            if (!repository.restore(opened.copy(state = opened.state.copy(settings = usable)))) {
+                message(R.string.restore_failed)
+                return@launch
+            }
+            val restored = stored.value
+            val queue = restored.queueToRestore()
+            if (queue.isNotEmpty()) {
+                controller.load(
+                    queue.map { it to repository.downloads.fileFor(it.id) },
+                    restored.startPositionOf(queue.first()),
+                    restored.settings.speed,
+                )
+            }
+            BackgroundRefreshScheduler.update(getApplication(), restored.settings.backgroundRefresh)
+            message(R.string.restored)
+            _refreshing.first { !it }
+            refreshSubscriptions()
+        }
+    }
 
     /** Looks for new episodes of every followed show, or of [only] these. */
     fun refreshSubscriptions(quietly: Boolean = false, only: List<Podcast>? = null) {
@@ -478,6 +568,20 @@ class PodcastViewModel(application: Application) : AndroidViewModel(application)
         repository.downloads.remove(episode.id)
     }
 
+    /** Turns automatic downloads of a followed show's new episodes on or off. */
+    fun toggleAutoDownload(podcast: Podcast) {
+        if (stored.value.settings.autoDownloadAll) {
+            message(R.string.auto_download_all_on)
+            return
+        }
+        val on = podcast.id !in stored.value.autoDownload
+        repository.edit { it.copy(autoDownload = if (on) it.autoDownload + podcast.id else it.autoDownload - podcast.id) }
+        if (on) {
+            needBackgroundUpdates { it }
+            message(R.string.auto_download_on)
+        }
+    }
+
     // ---- Settings ----
 
     private fun updateSettings(transform: (Settings) -> Settings) {
@@ -501,15 +605,22 @@ class PodcastViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    /** Turns new-episode notifications on or off. They need background updates, so those start too. */
-    fun setNotify(on: Boolean) {
+    /** Turns new-episode notifications on or off. */
+    fun setNotify(on: Boolean) =
+        if (on) needBackgroundUpdates { it.copy(notifyNewEpisodes = true) } else updateSettings { it.copy(notifyNewEpisodes = false) }
+
+    /** Turns automatic downloads for every followed show on or off. */
+    fun setAutoDownloadAll(on: Boolean) =
+        if (on) needBackgroundUpdates { it.copy(autoDownloadAll = true) } else updateSettings { it.copy(autoDownloadAll = false) }
+
+    fun setDeleteFinished(on: Boolean) = updateSettings { it.copy(deleteFinished = on) }
+
+    /** Makes a [change] that only works with background updates, so those start too when they were off. */
+    private fun needBackgroundUpdates(change: (Settings) -> Settings) {
         viewModelScope.launch {
             val saved = repository.updateSettings {
                 val updates = it.backgroundRefresh
-                it.copy(
-                    notifyNewEpisodes = on,
-                    backgroundRefresh = if (on && updates == BackgroundRefresh.Off) BackgroundRefresh.Every6Hours else updates,
-                )
+                change(it).copy(backgroundRefresh = if (updates == BackgroundRefresh.Off) BackgroundRefresh.Every6Hours else updates)
             }
             if (saved) BackgroundRefreshScheduler.update(getApplication(), stored.value.settings.backgroundRefresh)
         }

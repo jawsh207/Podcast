@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.listen.podcast.OpenEpisode
+import app.listen.podcast.OpenLink
 import app.listen.podcast.R
 import app.listen.podcast.ui.components.BottomBar
 import app.listen.podcast.ui.components.LocalMiniArtwork
@@ -77,8 +78,10 @@ import app.listen.podcast.ui.components.LocalTabTaps
 import app.listen.podcast.ui.components.MiniArtworkAnchor
 import app.listen.podcast.ui.components.MiniPlayer
 import app.listen.podcast.ui.components.SearchPill
+import app.listen.podcast.ui.components.RestoreDialog
+import app.listen.podcast.ui.components.rememberBackupSaver
 import app.listen.podcast.ui.components.rememberNotificationSwitch
-import app.listen.podcast.ui.components.rememberOpmlPicker
+import app.listen.podcast.ui.components.rememberFilePicker
 import app.listen.podcast.ui.components.rememberOpmlSaver
 import app.listen.podcast.ui.episode.EpisodeScreen
 import app.listen.podcast.ui.explore.ExploreTab
@@ -109,7 +112,12 @@ enum class Tab(@param:StringRes val label: Int, val icon: ImageVector, val selec
  * the current screen a small receding scale.
  */
 @Composable
-fun PodcastApp(viewModel: PodcastViewModel, openPlayerRequest: Int = 0, openEpisode: OpenEpisode? = null) {
+fun PodcastApp(
+    viewModel: PodcastViewModel,
+    openPlayerRequest: Int = 0,
+    openEpisode: OpenEpisode? = null,
+    openLink: OpenLink? = null,
+) {
     val context = LocalContext.current
     val stack = rememberBackStack()
     val saved = rememberSaveableStateHolder()
@@ -129,6 +137,8 @@ fun PodcastApp(viewModel: PodcastViewModel, openPlayerRequest: Int = 0, openEpis
     LaunchedEffect(openPlayerRequest) { if (openPlayerRequest > 0) showPlayer() }
     // A tap on a new-episode notification opens the episode.
     LaunchedEffect(openEpisode) { openEpisode?.let { open(Screen.Episode(it.id)) } }
+    // A podcast link from another app opens its show, once the feed has been read.
+    LaunchedEffect(openLink) { openLink?.let { viewModel.openLink(it.text) } }
     val back: () -> Unit = {
         if (stack.size > 1) {
             saved.removeState(stackKey(stack.lastIndex, stack.last()))
@@ -169,6 +179,10 @@ fun PodcastApp(viewModel: PodcastViewModel, openPlayerRequest: Int = 0, openEpis
                     snackbar.currentSnackbarData?.dismiss()
                     snackbar.showSnackbar(context.getString(event.text))
                 }
+                is AppEvent.Problem -> launch {
+                    snackbar.currentSnackbarData?.dismiss()
+                    snackbar.showSnackbar(event.text)
+                }
                 is AppEvent.Count -> launch {
                     snackbar.currentSnackbarData?.dismiss()
                     snackbar.showSnackbar(context.resources.getQuantityString(event.text, event.count, event.count))
@@ -186,8 +200,12 @@ fun PodcastApp(viewModel: PodcastViewModel, openPlayerRequest: Int = 0, openEpis
         }
     }
 
-    val importFile = rememberOpmlPicker(viewModel::importSubscriptions)
+    val importFile = rememberFilePicker(viewModel::importSubscriptions)
     val exportFile = rememberOpmlSaver(viewModel::exportSubscriptions)
+    val saveBackup = rememberBackupSaver(viewModel::backUp)
+    val pickBackup = rememberFilePicker(viewModel::openBackup)
+    val openedBackup by viewModel.backup.collectAsStateWithLifecycle()
+    openedBackup?.let { RestoreDialog(it, viewModel::restoreBackup, viewModel::closeBackup) }
     val setNotify = rememberNotificationSwitch(viewModel::setNotify, viewModel::notificationsRefused)
 
     val miniPlayer: @Composable () -> Unit = { MiniPlayer(viewModel, onOpen = showPlayer) }
@@ -221,6 +239,10 @@ fun PodcastApp(viewModel: PodcastViewModel, openPlayerRequest: Int = 0, openEpis
                 onNotify = setNotify,
                 onImport = importFile,
                 onExport = { if (stored.subscriptions.isEmpty()) viewModel.nothingToExport() else exportFile() },
+                onAutoDownloadAll = viewModel::setAutoDownloadAll,
+                onDeleteFinished = viewModel::setDeleteFinished,
+                onBackUp = saveBackup,
+                onRestore = pickBackup,
                 onBack = back,
                 onLicenses = { open(Screen.Licenses) },
             )

@@ -30,6 +30,7 @@ class LibraryFiles(private val directory: File) {
             subscriptions = library.podcasts("subscriptions"),
             podcastCache = library.podcasts("shows").associateBy { it.id },
             searches = library?.optJSONArray("searches")?.let { decodeStringSet(it.toString()).toList() }.orEmpty(),
+            autoDownload = decodeStringSet(library?.optJSONArray("autoDownload")?.toString()),
             // Without the stamps every feed is read once more, for what older versions didn't keep.
             feedStamps = if (library?.optInt("feedReader") == FEED_READER) {
                 decodeStamps(library.optJSONObject("stamps"))
@@ -75,12 +76,14 @@ class LibraryFiles(private val directory: File) {
         }
         // Last, because this file marks the library as complete.
         if (!exists() || after.subscriptions != before.subscriptions || after.podcastCache != before.podcastCache ||
-            after.searches != before.searches || after.feedStamps != before.feedStamps
+            after.searches != before.searches || after.feedStamps != before.feedStamps ||
+            after.autoDownload != before.autoDownload
         ) {
             val library = JSONObject()
                 .put("subscriptions", JSONArray(encodePodcasts(after.subscriptions)))
                 .put("shows", JSONArray(encodePodcasts(after.podcastCache.values.toList())))
                 .put("searches", JSONArray().apply { after.searches.forEach { put(it) } })
+                .put("autoDownload", JSONArray(encodeStringSet(after.autoDownload)))
                 .put("stamps", encodeStamps(after.feedStamps))
                 .put("feedReader", FEED_READER)
             replace(File(directory, LIBRARY), library.toString())

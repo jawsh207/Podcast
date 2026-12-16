@@ -286,18 +286,22 @@ def serve():
                            '<enclosure url="http://10.0.2.2:8123/one [a].wav" type="audio/wav"/></item>' %
                            (number, number, format_datetime(datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(days=number)))
                            for number in range(200, 0, -1)))
+    with open(os.path.join(SITE, "feed.xml")) as feed, open(os.path.join(SITE, "named.xml"), "w") as named:
+        named.write(feed.read().replace("Test Show", "Website Show"))
+    with open(os.path.join(SITE, "site.html"), "w") as page:
+        page.write('<html><head><link rel="alternate" type="application/rss+xml" href="/named.xml"></head>A show</html>')
     start_server()
 
 
-def add_fresh_episode():
-    """Publishes one more episode in the test feed, dated now."""
-    path = os.path.join(SITE, "feed.xml")
+def add_fresh_episode(title="Fresh Story", file="feed.xml"):
+    """Publishes one more episode in a test feed, dated now."""
+    path = os.path.join(SITE, file)
     with open(path) as feed:
         text = feed.read()
-    fresh = ('<item><title>Fresh Story</title><guid>fresh</guid><pubDate>%s</pubDate>'
-             '<description>Notes about Fresh Story.</description>'
+    fresh = ('<item><title>{0}</title><guid>{0}</guid><pubDate>%s</pubDate>'
+             '<description>Notes about {0}.</description>'
              '<enclosure url="http://10.0.2.2:8123/one [a].wav" type="audio/wav"/></item>' %
-             format_datetime(datetime.now(timezone.utc)))
+             format_datetime(datetime.now(timezone.utc))).replace("{0}", title)
     with open(path, "w") as feed:
         feed.write(text.replace("<item>", fresh + "<item>", 1))
 
@@ -311,15 +315,20 @@ def pick_list(path):
     """Chooses the subscription list at [path] in Android's file picker, starting from the Library tab."""
     adb("push", path, "/sdcard/Download/podcasts.opml")
     tap("Library")
+    pick_file("Import subscriptions", "podcasts.opml")
+
+
+def pick_file(setting, name):
+    """Taps a row in Settings that asks for a file, and chooses the one called [name]."""
     tap("Settings")
-    scroll_to("Import subscriptions")
-    tap("Import subscriptions")
+    scroll_to(setting, 10)
+    tap(setting)
     time.sleep(3)
-    if not wait_for("podcasts.opml", 8):
+    if not wait_for(name, 8):
         tap("Show roots")
         tap("Downloads", last=True)
     shot("file-picker")
-    tap("podcasts.opml")
+    tap(name)
 
 
 def import_list(new=1):
@@ -676,7 +685,97 @@ def notification():
     check(wait_for("Notes about Fresh Story."), "its notification opens the episode")
 
 
-PARTS = [queue, older_episodes, follow_and_undo, export_list, widget, notification]
+def wait_for_download(title, seconds=40):
+    """Opens Downloads and waits for [title] to be there with its file complete."""
+    home()
+    tap("Library")
+    tap("Downloads")
+    for _ in range(seconds // 3):
+        if find(title) and in_row(title, "Downloaded"):
+            return True
+        time.sleep(3)
+    return False
+
+
+def auto_download():
+    """Downloads a chosen show's new episode by itself, and deletes it once it has been played."""
+    tap("Library")
+    tap("Other Show")
+    tap("Download new episodes")
+    time.sleep(2)
+    shot("auto-download")
+    home()
+    add_fresh_episode("Extra Story", "other.xml")
+    tap("Library")
+    tap("Other Show")
+    check(wait_for("Extra Story", 20), "the show's new episode appears")
+    check(wait_for_download("Extra Story"), "a new episode downloads by itself")
+    shot("auto-downloaded")
+    home()
+    tap("Settings")
+    scroll_to("Delete finished downloads", 10)
+    tap("Delete finished downloads")
+    home()
+    tap("Library")
+    tap("Downloads")
+    check(bool(find("Extra Story")), "an unplayed download stays")
+    tap_in_row("Extra Story", "More options")
+    tap("Mark played")
+    time.sleep(4)
+    check(not find("Extra Story"), "a finished download is deleted")
+
+
+def links():
+    """Opens shows from a subscribe link and from a web page shared by another app."""
+    shell("am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d feed://10.0.2.2:8123/long.xml")
+    check(wait_for("Long Host", 40, exact=False), "a subscribe link opens its show")
+    shot("link")
+    shell("am start -W -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT "
+          "\"'Try this: http://10.0.2.2:8123/site.html'\" -n " + ACTIVITY)
+    check(wait_for("Website Show", 40), "a shared web page opens the show it names")
+    check(bool(find("Subscribe")), "opening a link doesn't follow the show")
+    shell("am start -W -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT "
+          "\"'No link here'\" -n " + ACTIVITY)
+    check(wait_for("There's no podcast link in that.", 8), "text without a link says so")
+    home()
+
+
+def backup():
+    """Backs everything up, empties the app, and gets it all back."""
+    tap("Home")
+    shell("rm -f /sdcard/Download/podcast-backup*")
+    tap("Settings")
+    scroll_to("Back up everything", 10)
+    tap("Back up everything")
+    time.sleep(2)
+    tap_any("SAVE", "Save")
+    check(wait_for("Backed up, with 2 shows", 8), "a backup is saved")
+    name = shell("ls /sdcard/Download | grep podcast-backup").strip()
+    saved = shell("cat /sdcard/Download/" + name)
+    check('"Other Show"' in saved and '"queue":[{' in saved, "it has the shows and the queue (%s, %d bytes)" % (name, len(saved)))
+    queued = re.search(r'"queue":\[\{.*?"title":"([^"]+)"', saved)
+    shell("pm clear " + PACKAGE)
+    shell("am start -W -n " + ACTIVITY)
+    wait_for("Search podcasts", 60)
+    check(not find("Continue listening"), "the app starts empty")
+    pick_file("Restore a backup", name)
+    check(wait_for("Restore this backup?", 10), "restoring asks first")
+    shot("restore")
+    tap("Restore")
+    check(wait_for("Your backup is restored.", 10), "the backup is restored")
+    time.sleep(8)
+    back()
+    home()
+    check(bool(find("Skip back")) and bool(queued and find(queued[1])), "the player has its episode back")
+    tap("Library")
+    check(bool(find("Other Show") and find("Test Show")), "the shows are back")
+    shot("restored")
+    tap("Test Show")
+    check(wait_for("First Story", 20), "their episodes are read again")
+    home()
+
+
+PARTS = [queue, older_episodes, follow_and_undo, export_list, auto_download, links, widget, notification, backup]
 
 
 def annotate(kind, title, text):
