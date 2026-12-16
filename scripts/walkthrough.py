@@ -708,6 +708,7 @@ def auto_download():
     add_fresh_episode("Extra Story", "other.xml")
     tap("Library")
     tap("Other Show")
+    shell("input swipe 540 900 540 1900 400")  # Pull to refresh.
     check(wait_for("Extra Story", 20), "the show's new episode appears")
     check(wait_for_download("Extra Story"), "a new episode downloads by itself")
     shot("auto-downloaded")
