@@ -101,8 +101,12 @@ class PlayerWidget : AppWidgetProvider() {
         private const val ACTION_BACK = "app.listen.podcast.widget.BACK"
         private const val ACTION_FORWARD = "app.listen.podcast.widget.FORWARD"
 
-        private val SMALL = SizeF(110f, 40f)
-        private val WIDE = SizeF(230f, 40f)
+        /** How wide the widget must be, in dp, for its buttons to leave the title enough room. */
+        private enum class Layout(val from: SizeF, val file: Int, val skipForward: Boolean = false) {
+            Small(SizeF(110f, 40f), R.layout.widget_small),
+            Medium(SizeF(200f, 40f), R.layout.widget_wide),
+            Wide(SizeF(350f, 40f), R.layout.widget_wide, skipForward = true),
+        }
 
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -134,9 +138,7 @@ class PlayerWidget : AppWidgetProvider() {
             if (ids.isEmpty()) return
             val content = current ?: lastPlayed(context)
             val artwork = content?.artworkUrl?.takeIf { it.isNotBlank() }?.let { artwork(context, it) }
-            val sizes = mapOf(SMALL to R.layout.widget_small, WIDE to R.layout.widget_wide)
-                .mapValues { (_, layout) -> views(context, layout, content, artwork) }
-            manager.updateAppWidget(ids, RemoteViews(sizes))
+            manager.updateAppWidget(ids, RemoteViews(Layout.entries.associate { it.from to views(context, it, content, artwork) }))
         }
 
         private fun lastPlayed(context: Context): Content? =
@@ -149,8 +151,8 @@ class PlayerWidget : AppWidgetProvider() {
             return SingletonImageLoader.get(context).execute(request).image?.toBitmap()
         }
 
-        private fun views(context: Context, layout: Int, content: Content?, artwork: Bitmap?): RemoteViews {
-            val views = RemoteViews(context.packageName, layout)
+        private fun views(context: Context, layout: Layout, content: Content?, artwork: Bitmap?): RemoteViews {
+            val views = RemoteViews(context.packageName, layout.file)
             views.setTextViewText(R.id.widget_title, content?.title ?: context.getString(R.string.widget_nothing))
             views.setTextViewText(R.id.widget_show, content?.show ?: context.getString(R.string.widget_nothing_body))
             if (artwork != null) {
@@ -163,10 +165,12 @@ class PlayerWidget : AppWidgetProvider() {
             views.setContentDescription(R.id.widget_play, context.getString(if (playing) R.string.pause else R.string.play))
             views.setOnClickPendingIntent(R.id.widget_play, button(context, ACTION_PLAY))
             views.setViewVisibility(R.id.widget_play, if (content == null) View.GONE else View.VISIBLE)
-            if (layout == R.layout.widget_wide) {
-                val skips = if (content == null) View.GONE else View.VISIBLE
-                views.setViewVisibility(R.id.widget_back, skips)
-                views.setViewVisibility(R.id.widget_forward, skips)
+            if (layout.file == R.layout.widget_wide) {
+                views.setViewVisibility(R.id.widget_back, if (content == null) View.GONE else View.VISIBLE)
+                views.setViewVisibility(
+                    R.id.widget_forward,
+                    if (content == null || !layout.skipForward) View.GONE else View.VISIBLE,
+                )
                 views.setOnClickPendingIntent(R.id.widget_back, button(context, ACTION_BACK))
                 views.setOnClickPendingIntent(R.id.widget_forward, button(context, ACTION_FORWARD))
             }

@@ -32,7 +32,7 @@
             android:layout_height="wrap_content"
             android:text="@string/widget_preview_title"
             android:ellipsize="end"
-            android:maxLines="1"
+            android:maxLines="2"
             android:textColor="@color/widget_text"
             android:textSize="14sp"
             android:textStyle="bold" />
@@ -67,14 +67,4 @@
         android:scaleType="center"
         android:src="@drawable/ic_play"
         android:tint="@color/widget_on_accent" />
-
-    <ImageButton
-        android:id="@+id/widget_forward"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
-        android:background="@drawable/widget_button"
-        android:contentDescription="@string/skip_forward"
-        android:scaleType="center"
-        android:src="@drawable/ic_forward"
-        android:tint="@color/widget_text" />
 </LinearLayout>
