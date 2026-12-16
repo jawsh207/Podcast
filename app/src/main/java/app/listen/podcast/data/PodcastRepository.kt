@@ -3,6 +3,7 @@ package app.listen.podcast.data
 import android.content.Context
 import android.net.Uri
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +41,10 @@ class PodcastRepository private constructor(context: Context) {
     private var charts: Charts? = null
     private var chartsAt = 0L
 
+    /** Episodes used since the app started that may not be saved anywhere, such as a show's older ones. */
+    private val inUse = ConcurrentHashMap<String, Episode>()
+    private val chapterFiles = ConcurrentHashMap<String, List<Chapter>>()
+
     val downloads = Downloads(context, store)
     val state = store.state
     val ready = store.ready
@@ -50,6 +55,14 @@ class PodcastRepository private constructor(context: Context) {
     fun edit(change: (StoredState) -> StoredState) {
         edits.launch { editOrder.withLock { store.update(change) } }
     }
+
+    /** Makes sure [episode] can be found by its id for as long as the app runs. */
+    fun keep(episode: Episode) {
+        inUse[episode.id] = episode
+    }
+
+    /** The episode in [saved], or one passed to [keep]. */
+    fun findEpisode(id: String, saved: StoredState = state.value): Episode? = saved.findEpisode(id) ?: inUse[id]
 
     suspend fun updateSettings(transform: (Settings) -> Settings): Boolean =
         store.update { current -> current.copy(settings = transform(current.settings)) }
@@ -111,6 +124,36 @@ class PodcastRepository private constructor(context: Context) {
         val (feed, newStamp) = withContext(Dispatchers.IO) { api.fetchFeed(show, stamp) }
             ?: return FeedResult(show, saved)
         return save(feed, newStamp)
+    }
+
+    /** Every episode in a show's feed, newest first. They aren't saved: some shows have thousands. */
+    suspend fun allEpisodes(podcast: Podcast): List<Episode> {
+        load()
+        val (feed, _) = withContext(Dispatchers.IO) { api.fetchFeed(resolve(podcast), null, FeedParser.ALL_EPISODES) }
+            ?: throw IOException("The server sent nothing.")
+        return feed.episodes
+    }
+
+    /** The chapters the feed gives for [episode], from its file or else from the feed itself. */
+    suspend fun chapters(episode: Episode): List<Chapter> {
+        val link = episode.chaptersUrl.ifBlank { return episode.chapters }
+        chapterFiles[link]?.let { return it }
+        return try {
+            withContext(Dispatchers.IO) { api.chapters(link) }.ifEmpty { episode.chapters }.also { chapterFiles[link] = it }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            episode.chapters
+        }
+    }
+
+    /** Writes the followed shows to [file] as OPML, and returns how many there are. */
+    suspend fun exportOpml(file: Uri): Int = withContext(Dispatchers.IO) {
+        load()
+        val shows = state.value.subscriptions.sortedBy { it.title.lowercase() }
+        val output = appContext.contentResolver.openOutputStream(file, "wt") ?: throw IOException("The file could not be opened.")
+        output.use { it.write(OpmlWriter.write(shows).toByteArray(Charsets.UTF_8)) }
+        shows.size
     }
 
     /** Reads and saves the feed at a pasted link. */

@@ -97,6 +97,7 @@ class PodcastStore private constructor(private val context: Context) {
             preferences[Keys.SPEED] = settings.speed
             preferences[Keys.REFRESH_ON_OPEN] = settings.refreshOnOpen
             preferences[Keys.BACKGROUND_REFRESH] = settings.backgroundRefresh.name
+            preferences[Keys.NOTIFY] = settings.notifyNewEpisodes
         }
     }
 
@@ -125,6 +126,7 @@ class PodcastStore private constructor(private val context: Context) {
         refreshOnOpen = this[Keys.REFRESH_ON_OPEN] ?: true,
         backgroundRefresh = BackgroundRefresh.entries.firstOrNull { it.name == this[Keys.BACKGROUND_REFRESH] }
             ?: BackgroundRefresh.Off,
+        notifyNewEpisodes = this[Keys.NOTIFY] ?: false,
     )
 
     private object Keys {
@@ -135,5 +137,6 @@ class PodcastStore private constructor(private val context: Context) {
         val SPEED = floatPreferencesKey("speed")
         val REFRESH_ON_OPEN = booleanPreferencesKey("refresh_on_open")
         val BACKGROUND_REFRESH = stringPreferencesKey("background_refresh")
+        val NOTIFY = booleanPreferencesKey("notify_new_episodes")
     }
 }

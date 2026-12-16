@@ -98,7 +98,7 @@ fun MiniPlayer(viewModel: PodcastViewModel, onOpen: () -> Unit) {
                 onOpen = onOpen,
                 onSkipBack = viewModel::skipBack,
                 onToggle = viewModel::togglePlayback,
-                progress = { MiniProgress(viewModel) },
+                progress = { MiniProgress(viewModel, item.episodeId) },
             )
         }
     }
@@ -168,10 +168,13 @@ private fun MiniPlayerBar(
 
 /** The progress line on its own, so only it is redrawn as the position moves. */
 @Composable
-private fun MiniProgress(viewModel: PodcastViewModel) {
+private fun MiniProgress(viewModel: PodcastViewModel, episodeId: String) {
     val position by viewModel.position.collectAsStateWithLifecycle()
-    val done = if (position.durationMs > 0L) {
-        (position.positionMs.toFloat() / position.durationMs).coerceIn(0f, 1f)
+    // Until the audio has been opened, the feed says how long it is.
+    val listed = remember(episodeId) { viewModel.findEpisode(episodeId)?.durationMs ?: 0L }
+    val duration = if (position.durationMs > 0L) position.durationMs else listed
+    val done = if (duration > 0L) {
+        (position.positionMs.toFloat() / duration).coerceIn(0f, 1f)
     } else {
         0f
     }

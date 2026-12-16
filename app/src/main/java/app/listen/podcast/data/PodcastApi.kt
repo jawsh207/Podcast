@@ -19,14 +19,22 @@ class PodcastApi {
         return DirectoryParser.parseSearch(getText(url))
     }
 
+    /** The chapters in the file an episode links to. */
+    fun chapters(url: String): List<Chapter> = parseChapterFile(getText(url))
+
     /** The lists of well-known shows, which the project's charts.yml publishes every week. */
     fun charts(): Charts = DirectoryParser.parseCharts(getText(CHARTS))
 
     /**
      * Reads a show's feed. Returns null when the server says it hasn't changed since [stamp].
-     * The second value is the feed's new stamp, empty when only part of it could be read.
+     * The second value is the feed's new stamp, empty when only part of it could be read. At most
+     * [limit] episodes are read, newest first.
      */
-    fun fetchFeed(podcast: Podcast, stamp: FeedStamp?): Pair<FeedResult, FeedStamp>? {
+    fun fetchFeed(
+        podcast: Podcast,
+        stamp: FeedStamp?,
+        limit: Int = FeedParser.USUAL_EPISODES,
+    ): Pair<FeedResult, FeedStamp>? {
         val link = cleanMediaUrl(podcast.feedUrl)
             ?: throw IllegalArgumentException("This show has no RSS feed link.")
         val headers = buildMap {
@@ -35,7 +43,7 @@ class PodcastApi {
         }
         return request(link, headers) { connection, body ->
             if (body == null) return@request null
-            val feed = FeedParser.parse(LimitedStream(body, MAX_FEED_BYTES), podcast)
+            val feed = FeedParser.parse(LimitedStream(body, MAX_FEED_BYTES), podcast, limit)
                 ?: throw IllegalArgumentException("This link is not a valid podcast feed.")
             val fresh = if (feed.partial) FeedStamp() else FeedStamp(
                 etag = connection.getHeaderField("ETag").orEmpty(),

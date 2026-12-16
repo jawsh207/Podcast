@@ -14,7 +14,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Balance
 import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.SaveAlt
+import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
@@ -54,6 +57,7 @@ import app.listen.podcast.ui.components.ListRow
 import app.listen.podcast.ui.components.SEGMENT_GAP
 import app.listen.podcast.ui.components.SectionHeader
 import app.listen.podcast.ui.components.segmentShape
+import app.listen.podcast.widget.PlayerWidget
 import kotlin.math.abs
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.map
@@ -82,7 +86,9 @@ fun SettingsScreen(
     onWifiOnly: (Boolean) -> Unit,
     onRefreshOnOpen: (Boolean) -> Unit,
     onBackgroundRefresh: (BackgroundRefresh) -> Unit,
+    onNotify: (Boolean) -> Unit,
     onImport: () -> Unit,
+    onExport: () -> Unit,
     onBack: () -> Unit,
     onLicenses: () -> Unit,
 ) {
@@ -96,6 +102,7 @@ fun SettingsScreen(
             ).versionName
         }.getOrNull().orEmpty().ifBlank { "0.1.1" }
     }
+    val canAddWidget = remember(context) { PlayerWidget.canBeAdded(context) }
     val themeOptions = listOf(
         Option(ThemeMode.System.ordinal, stringResource(R.string.theme_system)),
         Option(ThemeMode.Light.ordinal, stringResource(R.string.theme_light)),
@@ -140,11 +147,23 @@ fun SettingsScreen(
                 ListRow(
                     Icons.Outlined.Palette,
                     stringResource(R.string.settings_theme),
-                    segmentShape(0, 1),
+                    segmentShape(0, if (canAddWidget) 2 else 1),
                     row,
                     summary = themeOptions.firstOrNull { it.value == settings.theme.ordinal }?.text.orEmpty(),
                     onClick = { dialog = Dialog.Theme },
                 )
+            }
+            if (canAddWidget) {
+                item(key = "widget") {
+                    ListRow(
+                        Icons.Outlined.Widgets,
+                        stringResource(R.string.settings_widget),
+                        segmentShape(1, 2),
+                        row,
+                        summary = stringResource(R.string.settings_widget_body),
+                        onClick = { PlayerWidget.askToAdd(context) },
+                    )
+                }
             }
 
             item(key = "playback") { SectionHeader(stringResource(R.string.settings_playback)) }
@@ -186,7 +205,7 @@ fun SettingsScreen(
                     title = stringResource(R.string.settings_refresh_on_open),
                     summary = stringResource(R.string.settings_refresh_on_open_body),
                     checked = settings.refreshOnOpen,
-                    shape = segmentShape(0, 2),
+                    shape = segmentShape(0, 3),
                     modifier = row,
                     onChange = onRefreshOnOpen,
                 )
@@ -195,12 +214,23 @@ fun SettingsScreen(
                 ListRow(
                     Icons.Rounded.Schedule,
                     stringResource(R.string.settings_background_updates),
-                    segmentShape(1, 2),
+                    segmentShape(1, 3),
                     row,
                     summary = backgroundOptions.firstOrNull {
                         it.value == settings.backgroundRefresh.ordinal
                     }?.text.orEmpty(),
                     onClick = { dialog = Dialog.Background },
+                )
+            }
+            item(key = "notify") {
+                SwitchRow(
+                    icon = Icons.Outlined.Notifications,
+                    title = stringResource(R.string.settings_notify),
+                    summary = stringResource(R.string.settings_notify_body),
+                    checked = settings.notifyNewEpisodes && settings.backgroundRefresh != BackgroundRefresh.Off,
+                    shape = segmentShape(2, 3),
+                    modifier = row,
+                    onChange = onNotify,
                 )
             }
 
@@ -222,10 +252,20 @@ fun SettingsScreen(
                 ListRow(
                     Icons.Outlined.FileOpen,
                     stringResource(R.string.settings_import),
-                    segmentShape(0, 1),
+                    segmentShape(0, 2),
                     row,
                     summary = stringResource(R.string.settings_import_body),
                     onClick = onImport,
+                )
+            }
+            item(key = "export") {
+                ListRow(
+                    Icons.Outlined.SaveAlt,
+                    stringResource(R.string.settings_export),
+                    segmentShape(1, 2),
+                    row,
+                    summary = stringResource(R.string.settings_export_body),
+                    onClick = onExport,
                 )
             }
 

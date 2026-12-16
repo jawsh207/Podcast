@@ -10,7 +10,6 @@
     <string name="tab_home">Home</string>
 
     <string name="subscribe">Subscribe</string>
-    <string name="unsubscribe">Unsubscribe</string>
     <string name="subscribe_to">Subscribe to %1$s</string>
     <string name="unsubscribe_from">Unsubscribe from %1$s</string>
 
@@ -131,6 +130,36 @@
     <string name="resume">Resume</string>
     <string name="remove">Remove</string>
     <string name="skip_back">Skip back</string>
+    <string name="skip_forward">Skip forward</string>
+    <string name="undo">Undo</string>
+    <string name="unfollowed">Unsubscribed from %1$s</string>
+    <string name="older_episodes">Show older episodes</string>
+    <string name="chapters">Chapters</string>
+    <string name="move_up">Move up</string>
+    <string name="move_down">Move down</string>
+    <string name="drag_to_reorder">Drag to reorder</string>
+    <string name="settings_notify">New-episode notifications</string>
+    <string name="settings_notify_body">For shows you follow. Uses background updates.</string>
+    <string name="notify_not_allowed">Allow notifications for Podcast in Android\'s settings first.</string>
+    <string name="settings_export">Export subscriptions</string>
+    <string name="settings_export_body">Save them as an OPML file for another podcast app</string>
+    <string name="export_failed">The file could not be saved.</string>
+    <string name="export_empty">You don\'t follow any shows yet.</string>
+    <plurals name="exported">
+        <item quantity="one">Exported %d show</item>
+        <item quantity="other">Exported %d shows</item>
+    </plurals>
+    <plurals name="new_episodes_count">
+        <item quantity="one">%d new episode</item>
+        <item quantity="other">%d new episodes</item>
+    </plurals>
+    <string name="settings_widget">Add home-screen widget</string>
+    <string name="settings_widget_body">What\'s playing, with play and skip buttons</string>
+    <string name="widget_name">Player</string>
+    <string name="widget_description">What\'s playing, with play and skip buttons.</string>
+    <string name="widget_nothing">Nothing playing</string>
+    <string name="widget_nothing_body">Tap to open Podcast</string>
+    <string name="widget_preview_title">Your episode</string>
     <string name="episode_notes">Episode notes</string>
     <string name="no_notes">This episode has no notes.</string>
     <string name="queue">Queue</string>

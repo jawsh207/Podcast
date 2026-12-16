@@ -27,8 +27,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,7 +35,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.Bedtime
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -92,7 +89,6 @@ import app.listen.podcast.ui.PodcastViewModel
 import app.listen.podcast.ui.components.EpisodeMenu
 import app.listen.podcast.ui.components.ErrorBanner
 import app.listen.podcast.ui.components.LocalMiniArtwork
-import app.listen.podcast.ui.components.MediaRow
 import app.listen.podcast.ui.components.PodcastArtwork
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
@@ -120,7 +116,7 @@ fun PlayerScreen(
     val stored by viewModel.stored.collectAsStateWithLifecycle()
     val current = player.current
     val episode = remember(current?.episodeId, stored.recent, stored.episodesByPodcast) {
-        current?.let { stored.findEpisode(it.episodeId) }
+        current?.let { viewModel.findEpisode(it.episodeId) }
     }
     // With nothing left to play there's nothing to show. The wait covers connecting at launch.
     LaunchedEffect(current == null) {
@@ -160,6 +156,8 @@ fun PlayerScreen(
     var showNotes by rememberSaveable { mutableStateOf(false) }
     var showQueue by rememberSaveable { mutableStateOf(false) }
     var showSleep by rememberSaveable { mutableStateOf(false) }
+    var showChapters by rememberSaveable { mutableStateOf(false) }
+    val chapters by viewModel.chapters.collectAsStateWithLifecycle()
 
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -226,13 +224,13 @@ fun PlayerScreen(
                     Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                         ArtworkOrNotes(current, episode, showNotes, Modifier.weight(1f).fillMaxHeight())
                         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                            Details(viewModel, player, current, episode, onOpenShow) { showSleep = true }
+                            Details(viewModel, player, current, episode, onOpenShow, { showChapters = true }) { showSleep = true }
                         }
                     }
                 } else {
                     Column(Modifier.fillMaxSize()) {
                         ArtworkOrNotes(current, episode, showNotes, Modifier.weight(1f).fillMaxWidth())
-                        Details(viewModel, player, current, episode, onOpenShow) { showSleep = true }
+                        Details(viewModel, player, current, episode, onOpenShow, { showChapters = true }) { showSleep = true }
                     }
                 }
             }
@@ -241,6 +239,9 @@ fun PlayerScreen(
 
     if (showQueue) {
         ModalBottomSheet(onDismissRequest = { showQueue = false }) { QueueList(viewModel, player.upNext) }
+    }
+    if (showChapters && chapters.isNotEmpty()) {
+        ModalBottomSheet(onDismissRequest = { showChapters = false }) { ChapterList(viewModel, chapters) }
     }
     if (showSleep) SleepTimerDialog(onDismiss = { showSleep = false })
 }
@@ -299,6 +300,7 @@ private fun Details(
     current: QueueItem,
     episode: Episode?,
     onOpenShow: (String) -> Unit,
+    onChapters: () -> Unit,
     onSleepTimer: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
@@ -320,7 +322,8 @@ private fun Details(
             Spacer(Modifier.height(8.dp))
             ErrorBanner(stringResource(problemText(problem)), onRetry = viewModel::togglePlayback)
         }
-        Spacer(Modifier.height(16.dp))
+        val chapters by viewModel.chapters.collectAsStateWithLifecycle()
+        if (chapters.isEmpty()) Spacer(Modifier.height(16.dp)) else ChapterButton(viewModel, chapters, onChapters)
         SeekBar(viewModel, episode?.durationMs ?: 0L)
         Spacer(Modifier.height(8.dp))
         Controls(viewModel, player, onSleepTimer)
@@ -447,41 +450,6 @@ private fun SkipButton(icon: ImageVector, description: String, seconds: Int, onC
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-    }
-}
-
-/** The episodes up next. Tapping one plays it now; the cross takes it out. */
-@Composable
-private fun QueueList(viewModel: PodcastViewModel, upNext: List<QueueItem>) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
-        Text(
-            stringResource(R.string.up_next),
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-        )
-        if (upNext.isEmpty()) {
-            Text(
-                stringResource(R.string.queue_empty),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-            )
-        }
-        LazyColumn {
-            items(upNext, key = { it.episodeId }) { item ->
-                MediaRow(
-                    title = item.title,
-                    subtitle = item.show,
-                    onClick = { viewModel.playFromQueue(item) },
-                    artwork = { PodcastArtwork(item.artworkUrl, Modifier.size(56.dp)) },
-                    trailing = {
-                        IconButton(onClick = { viewModel.removeFromQueue(item) }) {
-                            Icon(Icons.Rounded.Close, stringResource(R.string.remove_from_queue))
-                        }
-                    },
-                )
-            }
-        }
     }
 }
 

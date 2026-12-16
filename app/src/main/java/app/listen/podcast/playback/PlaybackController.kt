@@ -131,14 +131,13 @@ class PlaybackController(context: Context, scope: CoroutineScope) {
 
     /** Plays [episode] now. The episode it replaces leaves the queue; the ones after it stay. */
     fun play(episode: Episode, file: File?, startPositionMs: Long, speed: Float) = withController { player ->
-        val item = mediaItem(episode, file)
+        val item = playableItem(episode, file)
         val replaced = player.currentMediaItemIndex
         if (player.mediaItemCount == 0) {
             player.setMediaItem(item, startPositionMs)
         } else {
             player.addMediaItem(replaced + 1, item)
-            player.seekTo(replaced + 1, startPositionMs)
-            player.removeMediaItems(0, replaced + 1)
+            player.startAt(replaced + 1, startPositionMs)
             for (index in player.mediaItemCount - 1 downTo 1) {
                 if (player.getMediaItemAt(index).mediaId == episode.id) player.removeMediaItem(index)
             }
@@ -152,7 +151,7 @@ class PlaybackController(context: Context, scope: CoroutineScope) {
     fun enqueue(episode: Episode, file: File?, startPositionMs: Long, speed: Float, next: Boolean) = withController { player ->
         if (player.mediaItemCount == 0) {
             // Nothing to wait behind: it becomes the current episode, ready to play.
-            player.setMediaItem(mediaItem(episode, file), startPositionMs)
+            player.setMediaItem(playableItem(episode, file), startPositionMs)
             player.setPlaybackSpeed(speed)
             player.prepare()
             return@withController
@@ -161,7 +160,7 @@ class PlaybackController(context: Context, scope: CoroutineScope) {
             if (index == player.currentMediaItemIndex) continue
             if (player.getMediaItemAt(index).mediaId == episode.id) player.removeMediaItem(index)
         }
-        val item = mediaItem(episode, file)
+        val item = playableItem(episode, file)
         if (next) {
             player.addMediaItem(player.currentMediaItemIndex + 1, item)
         } else {
@@ -169,12 +168,21 @@ class PlaybackController(context: Context, scope: CoroutineScope) {
         }
     }
 
-    /** Jumps to an episode further on in the queue. */
+    /** Plays an episode further on in the queue now. The ones it jumps over stay up next. */
     fun playFromQueue(item: QueueItem, startPositionMs: Long) = withController { player ->
         val index = indexOf(player, item) ?: return@withController
-        player.seekTo(index, startPositionMs)
+        val next = player.currentMediaItemIndex + 1
+        if (index > next) player.moveMediaItem(index, next)
+        player.startAt(minOf(index, next), startPositionMs)
         player.prepare()
         player.play()
+    }
+
+    /** Makes [item] number [place] of the episodes up next, counting from 0. */
+    fun moveInQueue(item: QueueItem, place: Int) = withController { player ->
+        val index = indexOf(player, item) ?: return@withController
+        val target = (player.currentMediaItemIndex + 1 + place).coerceAtMost(player.mediaItemCount - 1)
+        if (target != index) player.moveMediaItem(index, target)
     }
 
     fun removeFromQueue(item: QueueItem) = withController { player ->
@@ -190,27 +198,11 @@ class PlaybackController(context: Context, scope: CoroutineScope) {
         val index = (0 until player.mediaItemCount).firstOrNull { player.getMediaItemAt(it).mediaId == episode.id } ?: return
         val position = player.currentPosition
         val current = index == player.currentMediaItemIndex
-        player.replaceMediaItem(index, mediaItem(episode, null))
+        player.replaceMediaItem(index, playableItem(episode, null))
         if (current) player.seekTo(index, position)
     }
 
-    fun togglePlayback() = withController { player ->
-        when {
-            player.playerError != null -> {
-                player.prepare()
-                player.play()
-            }
-            player.playbackState == Player.STATE_ENDED -> {
-                player.seekTo(0L)
-                player.play()
-            }
-            player.playWhenReady -> player.pause()
-            else -> {
-                if (player.playbackState == Player.STATE_IDLE) player.prepare()
-                player.play()
-            }
-        }
-    }
+    fun togglePlayback() = withController { it.playOrPause() }
 
     fun pause() {
         controller?.pause()
@@ -239,19 +231,6 @@ class PlaybackController(context: Context, scope: CoroutineScope) {
         connecting?.let { MediaController.releaseFuture(it) }
         connecting = null
     }
-
-    private fun mediaItem(episode: Episode, file: File?): MediaItem =
-        MediaItem.Builder()
-            .setMediaId(episode.id)
-            .setUri(if (file != null) Uri.fromFile(file) else episode.audioUrl.toUri())
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(episode.title)
-                    .setArtist(episode.podcastTitle)
-                    .setArtworkUri(episode.displayArtworkUrl.takeIf { it.isNotBlank() }?.toUri())
-                    .build(),
-            )
-            .build()
 
     private fun publish(player: Player) {
         val index = player.currentMediaItemIndex
@@ -292,3 +271,42 @@ class PlaybackController(context: Context, scope: CoroutineScope) {
         else -> PlaybackProblem.Unplayable
     }
 }
+
+/** Starts the episode at [index] and lets go of everything before it. */
+private fun Player.startAt(index: Int, positionMs: Long) {
+    seekTo(index, positionMs)
+    removeMediaItems(0, index)
+}
+
+/** What the play button does, whether playback is running, paused, finished, broken or not loaded yet. */
+internal fun Player.playOrPause() {
+    when {
+        playerError != null -> {
+            prepare()
+            play()
+        }
+        playbackState == Player.STATE_ENDED -> {
+            seekTo(0L)
+            play()
+        }
+        playWhenReady && playbackState != Player.STATE_IDLE -> pause()
+        else -> {
+            if (playbackState == Player.STATE_IDLE) prepare()
+            play()
+        }
+    }
+}
+
+/** [episode] as the player wants it, from its downloaded [file] when there is one. */
+internal fun playableItem(episode: Episode, file: File?): MediaItem =
+    MediaItem.Builder()
+        .setMediaId(episode.id)
+        .setUri(if (file != null) Uri.fromFile(file) else episode.audioUrl.toUri())
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(episode.title)
+                .setArtist(episode.podcastTitle)
+                .setArtworkUri(episode.displayArtworkUrl.takeIf { it.isNotBlank() }?.toUri())
+                .build(),
+        )
+        .build()

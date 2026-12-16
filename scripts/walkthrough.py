@@ -16,6 +16,8 @@ import threading
 import time
 import wave
 import xml.etree.ElementTree as ET
+from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
 from functools import partial
 
 APK, SHOTS = sys.argv[1], sys.argv[2]
@@ -99,6 +101,63 @@ def tap(text, seconds=15, exact=True, last=False):
     return True
 
 
+def box(node):
+    return tuple(map(int, re.findall(r"-?\d+", node.get("bounds"))))
+
+
+def in_row(title, label):
+    """Where the button called [label] is on the row that says [title]."""
+    seen = nodes()
+    rows = [box(n) for n in seen if n.get("text") == title]
+    if not rows:
+        return None
+    middle = (rows[-1][1] + rows[-1][3]) / 2
+    buttons = [box(n) for n in seen if n.get("content-desc") == label]
+    if not buttons:
+        return None
+    x1, y1, x2, y2 = min(buttons, key=lambda b: abs((b[1] + b[3]) / 2 - middle))
+    return (x1 + x2) // 2, (y1 + y2) // 2
+
+
+def tap_in_row(title, label):
+    spot = in_row(title, label)
+    if not spot:
+        return check(False, "tap \"%s\" beside \"%s\"" % (label, title))
+    shell("input tap %d %d" % spot)
+    time.sleep(2)
+    return True
+
+
+def tap_any(*texts):
+    """Taps whichever of [texts] is on screen; system screens word their buttons differently."""
+    for _ in range(8):
+        for text in texts:
+            spot = find(text)
+            if spot:
+                shell("input tap %d %d" % spot)
+                time.sleep(3)
+                return True
+        time.sleep(1)
+    return check(False, "tap one of " + ", ".join(texts))
+
+
+def scroll_to(text, swipes=6):
+    """Scrolls down until [text] is on screen."""
+    for _ in range(swipes):
+        if find(text):
+            return True
+        shell("input swipe 540 1700 540 700 300")
+        time.sleep(1)
+    return bool(find(text))
+
+
+def up_next():
+    """The queue, from top to bottom, once its sheet is open."""
+    parts = [n for n in nodes() if re.fullmatch(r"Part \d+", n.get("text") or "")]
+    top = find("Up next")
+    return [n.get("text") for n in sorted(parts, key=lambda n: box(n)[1]) if top and box(n)[1] > top[1]]
+
+
 def back():
     shell("input keyevent KEYCODE_BACK")
     time.sleep(2)
@@ -176,25 +235,68 @@ class Files(http.server.SimpleHTTPRequestHandler):
         pass
 
 
+def id3_frame(name, body):
+    return name + len(body).to_bytes(4, "big") + b"\0\0" + body
+
+
+def silent_mp3(path, seconds, chapters):
+    """Writes a silent MP3 with [chapters], (start in seconds, title), stored inside it."""
+    tag = b""
+    for number, (start, title) in enumerate(chapters):
+        end = chapters[number + 1][0] if number + 1 < len(chapters) else seconds
+        times = (start * 1000).to_bytes(4, "big") + (end * 1000).to_bytes(4, "big") + b"\xff" * 8
+        tag += id3_frame(b"CHAP", b"c%d\0" % number + times + id3_frame(b"TIT2", b"\0" + title.encode()))
+    size = bytes(len(tag) >> shift & 0x7F for shift in (21, 14, 7, 0))
+    sound = bytes.fromhex("fffb1000") + bytes(100)  # One frame of silence at 32 kbit/s: 1152 samples.
+    with open(path, "wb") as out:
+        out.write(b"ID3\x03\0\0" + size + tag + sound * (seconds * 44100 // 1152))
+
+
 def serve():
     os.makedirs(SITE, exist_ok=True)
-    for name in ("one", "two"):
-        with wave.open(os.path.join(SITE, name + " [a].wav"), "wb") as sound:
-            sound.setnchannels(1)
-            sound.setsampwidth(1)
-            sound.setframerate(8000)
-            sound.writeframes(bytes([128]) * 8000 * 600)
+    with wave.open(os.path.join(SITE, "one [a].wav"), "wb") as sound:
+        sound.setnchannels(1)
+        sound.setsampwidth(1)
+        sound.setframerate(8000)
+        sound.writeframes(bytes([128]) * 8000 * 600)
+    silent_mp3(os.path.join(SITE, "two [a].mp3"), 600, [(0, "Inside the file"), (300, "Later on")])
+    with open(os.path.join(SITE, "one.json"), "w") as out:
+        out.write('{"version":"1.2.0","chapters":[{"startTime":0,"title":"Opening words"},'
+                  '{"startTime":120,"title":"The middle part"},{"startTime":500,"title":"Goodbye"}]}')
     item = """<item><title>{0}</title><guid>{1}</guid><pubDate>Tue, {2} Dec 2026 10:00:00 EST</pubDate>
       <itunes:duration>10:00</itunes:duration><description>Notes about {0}.</description>
-      <enclosure url="http://10.0.2.2:8123/{1} [a].wav" type="audio/wav"/></item>"""
+      <enclosure url="http://10.0.2.2:8123/{1} [a].{3}" type="{4}"/>{5}</item>"""
+    two = item.format("Second Story", "two", 2, "mp3", "audio/mpeg", "")
+    one = item.format("First Story", "one", 1, "wav", "audio/wav",
+                      '<podcast:chapters url="http://10.0.2.2:8123/one.json" type="application/json+chapters"/>')
     with open(os.path.join(SITE, "feed.xml"), "w") as feed:
         feed.write("""<?xml version="1.0"?><rss version="2.0"
-          xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel><title>Test Show</title>
+          xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"
+          xmlns:podcast="https://podcastindex.org/namespace/1.0"><channel><title>Test Show</title>
           <itunes:author>Test Host</itunes:author><description>A show for testing.</description>%s%s
-          </channel></rss>""" % (item.format("Second Story", "two", 2), item.format("First Story", "one", 1)))
+          </channel></rss>""" % (two, one))
     with open(os.path.join(SITE, "feed.xml")) as feed, open(os.path.join(SITE, "other.xml"), "w") as other:
         other.write(feed.read().replace("Test Show", "Other Show").replace("First Story", "Third Story"))
+    with open(os.path.join(SITE, "long.xml"), "w") as feed:
+        feed.write('<rss version="2.0"><channel><title>Long Show</title><author>Long Host</author>%s</channel></rss>' %
+                   "".join('<item><title>Part %d</title><guid>part%d</guid><pubDate>%s</pubDate>'
+                           '<enclosure url="http://10.0.2.2:8123/one [a].wav" type="audio/wav"/></item>' %
+                           (number, number, format_datetime(datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(days=number)))
+                           for number in range(200, 0, -1)))
     start_server()
+
+
+def add_fresh_episode():
+    """Publishes one more episode in the test feed, dated now."""
+    path = os.path.join(SITE, "feed.xml")
+    with open(path) as feed:
+        text = feed.read()
+    fresh = ('<item><title>Fresh Story</title><guid>fresh</guid><pubDate>%s</pubDate>'
+             '<description>Notes about Fresh Story.</description>'
+             '<enclosure url="http://10.0.2.2:8123/one [a].wav" type="audio/wav"/></item>' %
+             format_datetime(datetime.now(timezone.utc)))
+    with open(path, "w") as feed:
+        feed.write(text.replace("<item>", fresh + "<item>", 1))
 
 
 def start_server():
@@ -207,11 +309,7 @@ def pick_list(path):
     adb("push", path, "/sdcard/Download/podcasts.opml")
     tap("Library")
     tap("Settings")
-    for _ in range(3):
-        if find("Import subscriptions"):
-            break
-        shell("input swipe 540 1700 540 700 300")
-        time.sleep(2)
+    scroll_to("Import subscriptions")
     tap("Import subscriptions")
     time.sleep(3)
     if not wait_for("podcasts.opml", 8):
@@ -290,10 +388,17 @@ def walk():
 
     tap("First Story", last=True)
     check(wait_for("Now playing"), "the mini player opens Now playing")
+    check(wait_for("Opening words", 10), "the player names the chapter from the feed's file")
     shot("player")
+    tap("Opening words")
+    check(wait_for("Goodbye"), "the chapters open")
+    shot("chapters")
+    tap("The middle part", last=True)
+    back()
+    check(player()[1] >= 120_000 and wait_for("The middle part"), "a chapter can be jumped to (at %d ms)" % player()[1])
     tap("Skip forward 30 seconds")
     time.sleep(3)
-    check(player()[1] > 30_000, "skipping forward works (at %d ms)" % player()[1])
+    check(player()[1] > 150_000, "skipping forward works (at %d ms)" % player()[1])
     tap("Sleep timer")
     check(wait_for("End of this episode"), "the sleep timer opens")
     tap("Cancel")
@@ -315,6 +420,7 @@ def walk():
     time.sleep(5)
     tap("Second Story", last=True)
     wait_for("Now playing")
+    check(wait_for("Inside the file", 10), "the player names the chapter stored in an MP3")
     tap("Skip forward 30 seconds")
     time.sleep(8)
     home()
@@ -345,6 +451,7 @@ def walk():
     shell("am force-stop " + PACKAGE)
     shell("am start -W -n " + ACTIVITY)
     check(wait_for("Continue listening", 30), "Home offers to carry on")
+    check(wait_for("Skip back", 10), "the player comes back with the episode it had")
     shot("home")
     shell("input swipe 540 1000 540 1001 50")
     tap("First Story")
@@ -362,6 +469,186 @@ def walk():
     tap("Downloads")
     note("download: " + " | ".join(words()[:12]))
     shot("downloads")
+    home()
+    queue()
+    older_episodes()
+    follow_and_undo()
+    export_list()
+    widget()
+    notification()
+
+
+def queue():
+    """Queues episodes, moves one, jumps ahead, and gets them back after the app was closed."""
+    tap("Search podcasts")
+    time.sleep(2)
+    shell("input text 'http://10.0.2.2:8123/long.xml'")
+    time.sleep(2)
+    tap("Add RSS feed")
+    check(wait_for("Part 200", 30), "the long show opens")
+    shell("input swipe 540 1700 540 900 300")
+    time.sleep(2)
+    for number in (200, 199, 198, 197):
+        tap_in_row("Part %d" % number, "More options")
+        tap("Play next" if number == 200 else "Add to queue")
+    time.sleep(5)
+    tap("Skip back", last=True)
+    size = shell("wm size")
+    note("screen: " + size.strip())
+    spot = find("Skip back", last=True)
+    shell("input tap %d %d" % (spot[0] - 400, spot[1]))
+    wait_for("Now playing")
+    tap("Queue")
+    check(up_next() == ["Part 200", "Part 199", "Part 198", "Part 197"], "the queue is in order: %s" % up_next())
+    start, end = in_row("Part 197", "Drag to reorder"), in_row("Part 200", "Drag to reorder")
+    if check(bool(start and end), "the queue has handles"):
+        shell("input swipe %d %d %d %d 2500" % (start[0], start[1], end[0], end[1] - 20))
+        time.sleep(2)
+    check(up_next() == ["Part 197", "Part 200", "Part 199", "Part 198"], "a row can be dragged to the top: %s" % up_next())
+    shot("queue")
+    tap("Part 199", last=True)
+    time.sleep(5)
+    check(up_next() == ["Part 197", "Part 200", "Part 198"], "jumping ahead keeps the others: %s" % up_next())
+    back()
+    time.sleep(6)
+    tap("Pause", last=True)
+    shell("am force-stop " + PACKAGE)
+    shell("am start -W -n " + ACTIVITY)
+    check(wait_for("Part 199", 30), "the queue's episode is back after a restart")
+    time.sleep(3)
+    spot = find("Skip back", last=True)
+    shell("input tap %d %d" % (spot[0] - 400, spot[1]))
+    wait_for("Now playing")
+    tap("Queue")
+    check(up_next() == ["Part 197", "Part 200", "Part 198"], "and so is the rest: %s" % up_next())
+    back()
+    home()
+
+    # A headset's play button, with the app closed by Android rather than by force.
+    task = re.search(r"taskId=(\d+)[^\n]*" + PACKAGE, shell("am stack list"))
+    shell("input keyevent KEYCODE_HOME")
+    if task:
+        shell("am stack remove " + task[1])
+    time.sleep(3)
+    shell("am kill " + PACKAGE)
+    time.sleep(2)
+    note("app running before the headset button: " + (shell("pidof " + PACKAGE).strip() or "no"))
+    shell("input keyevent KEYCODE_MEDIA_PLAY")
+    time.sleep(8)
+    check(player()[0], "a headset's play button carries on after the app was closed")
+    shell("input keyevent KEYCODE_MEDIA_PAUSE")
+    shell("am start -W -n " + ACTIVITY)
+    wait_for("Search podcasts", 30)
+
+
+def older_episodes():
+    """A show's episodes beyond the ones that are kept."""
+    home()
+    tap("Search podcasts")
+    time.sleep(2)
+    shell("input text 'http://10.0.2.2:8123/long.xml'")
+    time.sleep(2)
+    tap("Add RSS feed")
+    wait_for("Part 200", 30)
+    for _ in range(60):
+        if find("Show older episodes"):
+            break
+        for _ in range(3):
+            shell("input swipe 540 1700 540 500 80")
+        time.sleep(1)
+    tap("Show older episodes")
+    check(wait_for("Part 50", 20), "a show's older episodes can be shown")
+    tap("Part 50")
+    check(wait_for("Long Show"), "an older episode opens")
+    tap("Play")
+    time.sleep(6)
+    check(player()[0], "an older episode plays")
+    shell("input keyevent KEYCODE_MEDIA_PAUSE")
+    back()
+
+
+def follow_and_undo():
+    home()
+    tap("Library")
+    tap("Other Show")
+    tap("Subscribed")
+    check(wait_for("Undo", 5) and wait_for("Subscribe", 5), "unsubscribing offers to undo")
+    shot("undo")
+    tap("Undo")
+    check(wait_for("Subscribed", 5), "undo follows the show again")
+
+
+def export_list():
+    home()
+    tap("Settings")
+    scroll_to("Export subscriptions")
+    shell("rm -f /sdcard/Download/*.opml")
+    tap("Export subscriptions")
+    time.sleep(2)
+    shot("export")
+    tap_any("SAVE", "Save")
+    check(wait_for("Exported 2 shows", 8), "the subscriptions are exported")
+    saved = shell("cat /sdcard/Download/*.opml /sdcard/Documents/*.opml /sdcard/*.opml 2>/dev/null")
+    check("Test Show" in saved and "other.xml?a=1&amp;b=2" in saved, "the file has the shows: %s" % saved[:400])
+
+
+def widget():
+    """Adds the widget from Settings and plays from it."""
+    home()
+    tap("Settings")
+    shell("input swipe 540 700 540 1700 200")
+    time.sleep(1)
+    if not scroll_to("Add home-screen widget", 2):
+        note("widget: this home screen can't be asked to add one")
+        return
+    tap("Add home-screen widget")
+    time.sleep(3)
+    shot("widget-question")
+    tap_any("Add to home screen", "Add to Home screen", "ADD TO HOME SCREEN", "Add automatically", "ADD AUTOMATICALLY")
+    shell("input keyevent KEYCODE_HOME")
+    time.sleep(5)
+    check(wait_for("Part 50", 15), "the widget shows the episode")
+    shot("widget-paused")
+    tap("Play")
+    time.sleep(6)
+    check(player()[0], "the widget starts playback")
+    shot("widget-playing")
+    at = player()[1]
+    tap("Skip forward")
+    time.sleep(2)
+    check(player()[1] > at + 25_000, "the widget skips forward (from %d to %d ms)" % (at, player()[1]))
+    tap("Pause")
+    time.sleep(3)
+    check(not player()[0], "the widget pauses")
+    shell("am kill " + PACKAGE)
+    time.sleep(3)
+    tap("Play")
+    time.sleep(9)
+    check(player()[0], "the widget starts playback when the app isn't running")
+    shell("input keyevent KEYCODE_MEDIA_PAUSE")
+
+
+def notification():
+    """Turns notifications on and gets one for an episode that has just come out."""
+    shell("am start -W -n " + ACTIVITY)
+    wait_for("Search podcasts", 30)
+    home()
+    tap("Settings")
+    scroll_to("New-episode notifications")
+    add_fresh_episode()
+    tap("New-episode notifications")
+    tap_any("Allow", "ALLOW")
+    for _ in range(30):
+        shown = "Fresh Story" in shell("dumpsys notification --noredact")
+        if shown:
+            break
+        time.sleep(2)
+    check(shown, "a new episode is announced")
+    shell("cmd statusbar expand-notifications")
+    time.sleep(3)
+    shot("notification")
+    tap("Fresh Story")
+    check(wait_for("Notes about Fresh Story."), "its notification opens the episode")
 
 
 def annotate(kind, title, text):

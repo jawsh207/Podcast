@@ -43,6 +43,14 @@ internal fun episodeToJson(episode: Episode): JSONObject = JSONObject()
     .put("durationMs", episode.durationMs)
     .put("audioUrl", episode.audioUrl)
     .put("artworkUrl", episode.artworkUrl)
+    .apply {
+        if (episode.chaptersUrl.isNotBlank()) put("chaptersUrl", episode.chaptersUrl)
+        if (episode.chapters.isNotEmpty()) {
+            put("chapters", JSONArray().apply {
+                episode.chapters.forEach { put(JSONObject().put("at", it.startMs).put("title", it.title)) }
+            })
+        }
+    }
 
 internal fun episodeFromJson(obj: JSONObject): Episode? {
     val id = obj.optString("id")
@@ -63,6 +71,9 @@ internal fun episodeFromJson(obj: JSONObject): Episode? {
         durationMs = obj.optLong("durationMs", 0L),
         audioUrl = audioUrl,
         artworkUrl = obj.optString("artworkUrl").ifBlank { podcastArtwork },
+        chaptersUrl = obj.optString("chaptersUrl"),
+        chapters = obj.optJSONArray("chapters")?.objectList().orEmpty()
+            .map { Chapter(it.optLong("at"), it.optString("title")) },
     )
 }
 
