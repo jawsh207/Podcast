@@ -103,16 +103,36 @@ def active_shows(wanted):
 
 
 known = fetch("https://query.wikidata.org/sparql?format=json&query=" + urllib.parse.quote(QUERY))["results"]["bindings"]
-articles, kinds = {}, collections.Counter()
+candidates, kinds = collections.defaultdict(set), collections.Counter()
 for entry in known:
     apple = entry["apple"]["value"]
     types = entry.get("types", {}).get("value", "")
     kinds["podcast" if "podcast" in types.lower() else "other"] += 1
     # Leave out TV channels, magazines and so on, whose articles are read for other reasons.
     if apple.isdigit() and "podcast" in types.lower():
-        articles[int(apple)] = entry["article"]["value"].rsplit("/wiki/", 1)[1]
+        candidates[int(apple)].add(entry["article"]["value"].rsplit("/wiki/", 1)[1])
 
-shows, listed = active_shows(articles)
+shows, listed = active_shows(candidates)
+
+
+def plain(text):
+    """A title reduced to its letters and digits, without a closing "(podcast)"."""
+    return re.sub(r"\W+|_", "", re.sub(r"[ _]\([^)]*\)$", "", text).lower())
+
+
+def own_article(show, names):
+    """The article that is about this show. Wikidata sometimes links a show to a predecessor's too,
+    so the closest title wins, and the choice is the same every week."""
+    title = plain(show["title"])
+
+    def distance(name):
+        article = plain(urllib.parse.unquote(name))
+        return 0 if article == title else 1 if article in title or title in article else 2
+
+    return min(names, key=lambda name: (distance(name), name))
+
+
+articles = {apple: own_article(show, candidates[apple]) for apple, show in shows.items()}
 
 # The last three whole months of page views by people, not bots.
 this_month = datetime.date.today().replace(day=1)
@@ -174,7 +194,8 @@ def line(number, show):
 
 
 report("Coverage", [
-    "Wikidata entries: %s" % dict(kinds), "podcasts with an article: %d" % len(articles),
+    "Wikidata entries: %s" % dict(kinds), "podcasts with an article: %d" % len(candidates),
+    "with more than one: " + "; ".join("%s -> %s" % (sorted(candidates[a]), articles[a]) for a in shows if len(candidates[a]) > 1),
     "rows in the database for them: %d; still going: %d; with views: %d" % (listed, len(shows), len(order)),
     "views counted: " + span,
     "shows per list: " + ", ".join("%s %d" % (k, len(v)) for k, v in charts.items()),
