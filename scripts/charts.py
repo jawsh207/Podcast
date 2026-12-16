@@ -1,21 +1,26 @@
 #!/usr/bin/env python3
-"""Builds lists of popular shows from Podcast Index's public weekly database.
+"""Builds lists of well-known shows from open data, and prints a report to judge them by.
 
-Writes one JSON file with an overall list and one for each Explore topic, and prints a report to
-judge them by. Podcast Index's terms allow storing and redistributing this download; its API isn't
-used here.
+Podcast Index's weekly database says which shows exist, what they're about and whether they're
+still going. Its popularity score can't rank them: tens of thousands share the top value. So the
+order comes from how often people read each podcast's English Wikipedia article. Wikidata connects
+the two. None of this needs a key.
 
 Usage: charts.py DATABASE OUTPUT.json
 """
 import collections
+import datetime
 import json
 import re
 import sqlite3
 import sys
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 
 DATABASE, OUTPUT = sys.argv[1], sys.argv[2]
-LANGUAGE = "en"
+AGENT = "ListenPodcastCharts/0.2 (https://github.com/jawsh207/Podcast)"
 ACTIVE_DAYS = 45
 PER_LIST = 50
 
@@ -28,6 +33,15 @@ TOPICS = {
     "TV & Film": ["tv", "film"], "Music": ["music"], "Leisure": ["leisure"],
 }
 
+# Everything with an Apple Podcasts id (P5842) and an English Wikipedia article, with its types.
+QUERY = """
+SELECT ?apple ?article (GROUP_CONCAT(DISTINCT ?type; separator="|") AS ?types) WHERE {
+  ?item wdt:P5842 ?apple .
+  ?article schema:about ?item ; schema:isPartOf <https://en.wikipedia.org/> .
+  OPTIONAL { ?item wdt:P31/rdfs:label ?type . FILTER(LANG(?type) = "en") }
+} GROUP BY ?apple ?article
+"""
+
 
 def report(title, lines):
     """Shows a section in the log and as a note on the run."""
@@ -37,78 +51,101 @@ def report(title, lines):
     print("::notice title=%s::%s" % (title, safe[:30_000]))
 
 
-db = sqlite3.connect("file:%s?mode=ro" % DATABASE, uri=True)
-db.row_factory = sqlite3.Row
-db.text_factory = lambda raw: raw.decode("utf-8", "replace")
-table = "podcasts"
-columns = [row["name"] for row in db.execute("PRAGMA table_info(%s)" % table)]
-categories = [c for c in columns if re.fullmatch(r"category\d+", c)]
-newest = db.execute("SELECT max(newestItemPubdate) FROM %s WHERE newestItemPubdate < ?" % table,
-                    (int(time.time()),)).fetchone()[0]
+def fetch(url, **headers):
+    """Reads JSON, waiting as long as the server asks when it's busy. None when there's nothing there."""
+    for attempt in range(6):
+        try:
+            request = urllib.request.Request(url, headers={"User-Agent": AGENT, **headers})
+            with urllib.request.urlopen(request, timeout=90) as answer:
+                return json.load(answer)
+        except urllib.error.HTTPError as error:
+            if error.code == 404:
+                return None
+            if error.code not in (429, 500, 502, 503, 504):
+                raise
+            wait = error.headers.get("Retry-After") or ""
+            time.sleep(int(wait) if wait.isdigit() else 5 * (attempt + 1))
+        except (urllib.error.URLError, TimeoutError):
+            time.sleep(5 * (attempt + 1))
+    raise SystemExit("Gave up on " + url)
 
-scores = collections.Counter()
-priorities = collections.Counter()
-shows, total = [], 0
-for row in db.execute("SELECT * FROM %s" % table):
-    total += 1
-    score = row["popularityScore"] or 0
-    scores[score] += 1
-    priorities[row["priority"] if "priority" in columns else None] += 1
-    if not (row["language"] or "").lower().startswith(LANGUAGE):
-        continue
-    if row["dead"] or ("duplicateOf" in columns and row["duplicateOf"]):
-        continue
-    published = row["newestItemPubdate"] or 0
-    if not newest - ACTIVE_DAYS * 86_400 <= published <= newest:
-        continue
-    if score <= 0:
-        continue
-    shows.append({
-        "title": (row["title"] or "").strip(), "author": (row["itunesAuthor"] or "").strip(),
-        "feed": row["url"], "image": row["imageUrl"] or "", "itunesId": row["itunesId"] or 0,
-        "categories": [row[c] for c in categories if row[c]], "score": score,
-        "priority": row["priority"] if "priority" in columns else None,
-        "episodes": row["episodeCount"] or 0, "newest": published,
-    })
+
+def active_shows(wanted):
+    """The wanted Apple ids' shows that are still going, by id."""
+    db = sqlite3.connect("file:%s?mode=ro" % DATABASE, uri=True)
+    db.row_factory = sqlite3.Row
+    db.text_factory = lambda raw: raw.decode("utf-8", "replace")
+    newest = db.execute("SELECT max(newestItemPubdate) FROM podcasts WHERE newestItemPubdate < ?",
+                        (int(time.time()),)).fetchone()[0]
+    found, listed = {}, 0
+    for row in db.execute("SELECT * FROM podcasts WHERE itunesId > 0"):
+        if row["itunesId"] not in wanted:
+            continue
+        listed += 1
+        if row["dead"] or row["duplicateOf"] or not newest - ACTIVE_DAYS * 86_400 <= (row["newestItemPubdate"] or 0) <= newest:
+            continue
+        old = found.get(row["itunesId"])
+        if old is None or (row["episodeCount"] or 0) > old["episodes"]:
+            found[row["itunesId"]] = {
+                "title": (row["title"] or "").strip(), "author": (row["itunesAuthor"] or "").strip(),
+                "feed": row["url"], "image": row["imageUrl"] or "", "itunesId": row["itunesId"],
+                "categories": [row["category%d" % n] for n in range(1, 11) if row["category%d" % n]],
+                "episodes": row["episodeCount"] or 0,
+            }
+    return found, listed
+
+
+known = fetch("https://query.wikidata.org/sparql?format=json&query=" + urllib.parse.quote(QUERY))["results"]["bindings"]
+articles, kinds = {}, collections.Counter()
+for entry in known:
+    apple = entry["apple"]["value"]
+    types = entry.get("types", {}).get("value", "")
+    kinds["podcast" if "podcast" in types.lower() else "other"] += 1
+    # Leave out TV channels, magazines and so on, whose articles are read for other reasons.
+    if apple.isdigit() and "podcast" in types.lower():
+        articles[int(apple)] = entry["article"]["value"].rsplit("/wiki/", 1)[1]
+
+shows, listed = active_shows(articles)
+
+# The last three whole months of page views by people, not bots.
+this_month = datetime.date.today().replace(day=1)
+last = this_month - datetime.timedelta(days=1)
+first = last
+for _ in range(2):
+    first = first.replace(day=1) - datetime.timedelta(days=1)
+span = "%s00/%s00" % (first.replace(day=1).strftime("%Y%m%d"), last.strftime("%Y%m%d"))
+for apple, show in shows.items():
+    name = urllib.parse.quote(urllib.parse.unquote(articles[apple]), safe="")
+    views = fetch("https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia/all-access/user/%s/monthly/%s"
+                  % (name, span))
+    show["views"] = sum(item["views"] for item in views["items"]) if views else 0
+    time.sleep(0.1)
+
+order = sorted((s for s in shows.values() if s["views"] and s["title"]), key=lambda s: -s["views"])
 
 
 def ranked(wanted=None):
-    """The best-scoring shows, one for each title and host, optionally within some categories."""
-    picked, seen = [], set()
-    for show in shows:
-        if wanted and not any(c.lower() in wanted for c in show["categories"]):
-            continue
-        key = re.sub(r"\W+", "", (show["title"] + show["author"]).lower())
-        if not show["title"] or key in seen:
-            continue
-        seen.add(key)
-        picked.append(show)
-        if len(picked) == PER_LIST:
-            break
-    return picked
+    return [s for s in order if not wanted or any(c.lower() in wanted for c in s["categories"])]
 
 
-shows.sort(key=lambda s: (-s["score"], -(s["priority"] or 0), -s["newest"]))
 charts = {"Popular": ranked(), **{name: ranked(set(words)) for name, words in TOPICS.items()}}
 with open(OUTPUT, "w") as out:
-    json.dump({"made": int(time.time()), "lists": charts}, out, ensure_ascii=False, separators=(",", ":"))
+    json.dump({"made": int(time.time()), "lists": {k: v[:PER_LIST] for k, v in charts.items()}}, out,
+              ensure_ascii=False, separators=(",", ":"))
 
 
 def line(number, show):
-    return "%d. %s — %s [score %s, %s]" % (number, show["title"][:60], show["author"][:30], show["score"],
-                                           "/".join(show["categories"][:3]))
+    return "%d. %s — %s [%d views, %s]" % (number, show["title"][:60], show["author"][:30], show["views"],
+                                          "/".join(show["categories"][:3]))
 
 
-report("Database", [
-    "%d shows; %d usable after filtering" % (total, len(shows)),
-    "newest episode: " + time.strftime("%Y-%m-%d", time.gmtime(newest)),
-    "columns: " + ", ".join(columns),
-    "scores (score: shows): " + ", ".join("%s: %d" % item for item in sorted(scores.items(), reverse=True)[:40]),
-    "priorities: " + ", ".join("%s: %d" % item for item in priorities.most_common(12)),
-    "usable shows per score: " + ", ".join(
-        "%s: %d" % item for item in sorted(collections.Counter(s["score"] for s in shows).items(), reverse=True)[:30]),
+report("Coverage", [
+    "Wikidata entries: %s" % dict(kinds), "podcasts with an article: %d" % len(articles),
+    "rows in the database for them: %d; still going: %d; with views: %d" % (listed, len(shows), len(order)),
+    "views counted: " + span,
+    "shows per list: " + ", ".join("%s %d" % (k, len(v)) for k, v in charts.items()),
 ])
-report("Popular", [line(n, s) for n, s in enumerate(charts["Popular"], 1)])
+report("Popular", [line(n, s) for n, s in enumerate(charts["Popular"][:PER_LIST], 1)])
 names = list(TOPICS)
 for start in range(0, len(names), 4):
     lines = []
