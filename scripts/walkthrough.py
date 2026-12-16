@@ -125,6 +125,19 @@ def player():
     return playing, int(state[3])
 
 
+def settle():
+    """Lets a freshly started emulator catch up, and clears its own "System UI isn't responding" message."""
+    shell("settings put global hide_error_dialogs 1")
+    time.sleep(30)
+    for _ in range(6):
+        if not find("isn't responding", exact=False):
+            return
+        spot = find("Wait")
+        if spot:
+            shell("input tap %d %d" % spot)
+        time.sleep(15)
+
+
 def crashed():
     text = adb("logcat", "-d", "-b", "crash")
     return text if "Process: " + PACKAGE in text else ""
@@ -223,10 +236,12 @@ def import_list():
 
 
 def walk():
+    settle()
     note(adb("install", "-r", APK).strip())
     adb("logcat", "-c")
     shell("am start -W -n " + ACTIVITY)
-    check(wait_for("Search podcasts", 60), "the app opens on Home")
+    if not check(wait_for("Search podcasts", 90), "the app opens on Home"):
+        return
     time.sleep(8)
     shot("home-empty")
     tap("Explore")
