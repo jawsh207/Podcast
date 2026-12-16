@@ -1,18 +1,28 @@
 name: Build
 
-# Runs the unit tests and builds both variants on every push and pull request. The debug APK is
-# attached to the run, so a change can be tried on a phone without building it locally.
+# Runs the unit tests, builds both variants and uses the release one on an emulator, on every push
+# and pull request. The debug APK is attached to the run, so a change can be tried on a phone.
+#
+# It also makes releases: when release-notes/vX.Y.Z.md for a new version reaches main, or when this is
+# run by hand with a version, the same APK that passed the emulator check is signed with the release
+# key, tagged and published. See "Releases" in the README.
 on:
   push:
+    branches-ignore: [charts]
   pull_request:
   workflow_dispatch:
+    inputs:
+      release:
+        description: Version to release, such as 0.1.0 (leave empty to only build)
+        default: ""
 
 permissions:
   contents: read
 
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  # A release must not be cut off by the next push to main.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   build:
@@ -21,12 +31,35 @@ jobs:
     defaults:
       run:
         shell: bash
+    outputs:
+      release: ${{ steps.plan.outputs.release }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # The tags say what has been released.
+      - name: Is this a release?
+        id: plan
+        env:
+          WANTED: ${{ inputs.release }}
+        run: |
+          VERSION=$(scripts/release.sh plan)
+          echo "release=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "RELEASE=$VERSION" >> "$GITHUB_ENV"
+          # Minutes since November 2023, so every later build installs as an update.
+          echo "PODCAST_VERSION_CODE=$(( $(date +%s) / 60 - 28300000 ))" >> "$GITHUB_ENV"
+          if [ -n "$VERSION" ]; then echo "PODCAST_VERSION_NAME=$VERSION" >> "$GITHUB_ENV"; fi
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 21
+      # The real key is only handed over for a release.
+      - name: Set up signing
+        env:
+          KEYSTORE_BASE64: ${{ steps.plan.outputs.release && secrets.KEYSTORE_BASE64 || '' }}
+          KEYSTORE_PASSWORD: ${{ steps.plan.outputs.release && secrets.KEYSTORE_PASSWORD || '' }}
+          KEY_ALIAS: ${{ steps.plan.outputs.release && secrets.KEY_ALIAS || '' }}
+          KEY_PASSWORD: ${{ steps.plan.outputs.release && secrets.KEY_PASSWORD || '' }}
+        run: scripts/release.sh key "$RUNNER_TEMP"
       - uses: gradle/actions/setup-gradle@v6
       - name: Accept Android SDK licences
         run: yes | "$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | head -1)" --licenses > /dev/null || true
@@ -34,14 +67,16 @@ jobs:
         run: ./gradlew :app:testDebugUnitTest 2>&1 | tee -a "$RUNNER_TEMP/gradle.log"
       - name: Debug APK
         run: ./gradlew :app:assembleDebug 2>&1 | tee -a "$RUNNER_TEMP/gradle.log"
-      # Catches anything the shrinker breaks. Signed with a throwaway key and not published.
+      # Catches anything the shrinker breaks. Unless it's a release, it's signed with a throwaway key.
       - name: Release build
         run: ./gradlew :app:assembleRelease 2>&1 | tee -a "$RUNNER_TEMP/gradle.log"
+      - name: Check the signature
+        run: scripts/release.sh check app/build/outputs/apk/release/*.apk
       # Puts the reason on the run's page, instead of only deep in the log.
       - name: Explain a failure
         if: failure()
         run: |
-          reason=$(grep -E -A3 '^e: |FAILED$|What went wrong|AAPT: error|error:' "$RUNNER_TEMP/gradle.log" | head -40)
+          reason=$(grep -E -A3 '^e: |FAILED$|What went wrong|AAPT: error|error:' "$RUNNER_TEMP/gradle.log" 2>/dev/null | head -40 || true)
           reason=${reason//'%'/'%25'}; reason=${reason//$'\n'/'%0A'}
           echo "::error title=Why the build failed::${reason:-No error was found in the log.}"
       - uses: actions/upload-artifact@v7
@@ -52,6 +87,7 @@ jobs:
         with:
           name: release-for-walkthrough
           path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
           retention-days: 3
 
   # Installs the shrunk build on an emulator and uses it: tabs, a feed, playback, resuming.
@@ -82,3 +118,31 @@ jobs:
         with:
           name: screenshots
           path: ${{ runner.temp }}/screenshots
+
+  # Publishes the APK that the walk-through just used.
+  publish:
+    needs: [build, walkthrough]
+    if: needs.build.outputs.release != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.build.outputs.release }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-for-walkthrough
+          path: apk
+      - name: Publish
+        run: |
+          APK="podcast-$VERSION.apk"
+          mv apk/*.apk "$APK"
+          scripts/release.sh notes "$VERSION" > "$RUNNER_TEMP/notes.md"
+          printf '\nSHA-256 of `%s`: `%s`\n' "$APK" "$(sha256sum "$APK" | cut -d' ' -f1)" >> "$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION" "$APK" --target "$GITHUB_SHA" --title "Podcast $VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md"
+          echo "::notice title=Released::Podcast $VERSION is on the Releases page."

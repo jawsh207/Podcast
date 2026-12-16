@@ -3,7 +3,7 @@
 An open-source podcast app for Android 16 and later, licensed under Apache 2.0.
 It follows the shared look and motion of [Siphon](https://github.com/jawsh207/Siphon) and [Pluck](https://github.com/jawsh207/Pluck):
 Material 3 Expressive, wallpaper colours, Google Sans Flex, a shared search pill with a settings
-shortcut, grouped cards, a four-item short navigation bar, spring screen transitions, predictive
+shortcut, grouped cards, a three-item short navigation bar, spring screen transitions, predictive
 back and a player that shrinks into the mini player.
 
 ## Features
@@ -33,7 +33,7 @@ The search pill opens **Search**; the gear opens **Settings**. Tapping an episod
 its play button plays it, and its menu queues, downloads or marks it. The mini player sits at the
 bottom of every screen except Settings.
 
-The pictures in `docs/screenshots/` are from version 1.0 and need taking again.
+The pictures in `docs/screenshots/` show the old four-tab design and need taking again.
 
 ## Where podcasts come from
 
@@ -83,7 +83,7 @@ The app id is `app.listen.podcast` (`app.listen.podcast.dev` for debug builds, w
 
 ### Release signing
 
-Create `keystore.properties` in the project root. It is ignored by git.
+To sign on your own computer, create `keystore.properties` in the project root. It is ignored by git.
 
 ```
 storeFile=release-signing/podcast.jks
@@ -93,6 +93,31 @@ keyPassword=your-key-password
 ```
 
 Without this file the release build is signed with the debug key, so it still installs for testing.
+
+## Releases
+
+GitHub builds, checks and publishes them. It needs the signing key once, as repository secrets
+(**Settings → Secrets and variables → Actions**):
+
+| Secret | What it is |
+| --- | --- |
+| `KEYSTORE_BASE64` | The key file as text, from `base64 -w0 podcast.jks` |
+| `KEYSTORE_PASSWORD` | The key file's password |
+| `KEY_ALIAS` | The key's name inside the file, such as `podcast` |
+| `KEY_PASSWORD` | Only if the key has a password of its own |
+
+To make a key: `keytool -genkeypair -keystore podcast.jks -alias podcast -keyalg RSA -keysize 4096 -validity 10000`.
+**Keep a copy of the file and its password somewhere safe.** Android only accepts updates signed with
+the same key, so without it nobody can update the app.
+
+To release a version, do one of these:
+
+- Add its notes to `main` as `release-notes/vX.Y.Z.md`.
+- With the notes in `release-notes/drafts/` or `release-notes/`, open **Actions → Build → Run
+  workflow** and type the version.
+
+The run tests the app, signs it, uses that APK on an emulator, and only then creates the tag and the
+release page. If it fails, nothing is published; fix it and push, or run it again.
 
 ## Permissions
 
