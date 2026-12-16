@@ -52,6 +52,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -238,13 +239,17 @@ fun PlayerScreen(
     }
 
     if (showQueue) {
-        ModalBottomSheet(onDismissRequest = { showQueue = false }) { QueueList(viewModel, player.upNext) }
+        ModalBottomSheet(onDismissRequest = { showQueue = false }, sheetState = fullSheet()) { QueueList(viewModel, player.upNext) }
     }
     if (showChapters && chapters.isNotEmpty()) {
-        ModalBottomSheet(onDismissRequest = { showChapters = false }) { ChapterList(viewModel, chapters) }
+        ModalBottomSheet(onDismissRequest = { showChapters = false }, sheetState = fullSheet()) { ChapterList(viewModel, chapters) }
     }
     if (showSleep) SleepTimerDialog(onDismiss = { showSleep = false })
 }
+
+/** A sheet as tall as its list from the start, so Back closes it at once. */
+@Composable
+private fun fullSheet() = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
 /** The episode menu, as on episode rows, for the episode that's playing. */
 @Composable

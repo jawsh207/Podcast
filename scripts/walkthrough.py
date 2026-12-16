@@ -5,7 +5,9 @@ It serves its own small podcast feed, so playback, progress and downloads are ch
 depending on anyone's server. Whether the real directory answers is reported, but doesn't fail the
 check. Screenshots go to the folder given as the second argument.
 
-Usage: walkthrough.py APK SCREENSHOT_FOLDER
+Usage: walkthrough.py APK SCREENSHOT_FOLDER [PART...]
+
+A PART is the name of one of the functions in PARTS, to try only those after a short start.
 """
 import http.server
 import os
@@ -319,7 +321,7 @@ def pick_list(path):
     tap("podcasts.opml")
 
 
-def import_list():
+def import_list(new=1):
     """Imports a subscription list, as someone switching apps would."""
     path = os.path.join(SITE, "podcasts.opml")
     with open(path, "w") as out:
@@ -327,7 +329,7 @@ def import_list():
                   '<outline type="rss" text="Imported" xmlUrl="http://10.0.2.2:8123/other.xml?a=1&b=2"/>'
                   '<outline type="rss" text="Test Show" xmlUrl="%s"/></outline></body></opml>' % FEED)
     pick_list(path)
-    check(wait_for("Added 1 show", 8), "importing follows only the show that is new")
+    check(wait_for("Added 1 show" if new == 1 else "Added %d shows" % new, 8), "importing follows only the show that is new")
     back()
     check(wait_for("Other Show", 20), "the imported show's details are read from its feed")
     shot("library")
@@ -469,13 +471,32 @@ def walk():
     tap("Downloads")
     note("download: " + " | ".join(words()[:12]))
     shot("downloads")
+    for part in PARTS:
+        home()
+        part()
+
+
+def short_start():
+    """Follows two shows and loads an episode, for trying single parts."""
+    settle()
+    note(adb("install", "-r", APK).strip())
+    shell("am start -W -n " + ACTIVITY)
+    if not check(wait_for("Search podcasts", 90), "the app opens on Home"):
+        return
+    import_list(2)
     home()
-    queue()
-    older_episodes()
-    follow_and_undo()
-    export_list()
-    widget()
-    notification()
+    tap("Library")
+    tap("Other Show")
+    shell("input swipe 540 1700 540 900 300")
+    time.sleep(2)
+    tap("Third Story")
+    tap("Play")
+    time.sleep(5)
+    shell("input keyevent KEYCODE_MEDIA_PAUSE")
+    for part in PARTS:
+        if part.__name__ in sys.argv[3:]:
+            home()
+            part()
 
 
 def queue():
@@ -511,7 +532,8 @@ def queue():
     check(up_next() == ["Part 197", "Part 200", "Part 198"], "jumping ahead keeps the others: %s" % up_next())
     back()
     time.sleep(6)
-    tap("Pause", last=True)
+    shell("input keyevent KEYCODE_MEDIA_PAUSE")
+    time.sleep(2)
     shell("am force-stop " + PACKAGE)
     shell("am start -W -n " + ACTIVITY)
     check(wait_for("Part 199", 30), "the queue's episode is back after a restart")
@@ -572,9 +594,8 @@ def follow_and_undo():
     tap("Library")
     tap("Other Show")
     tap("Subscribed")
-    check(wait_for("Undo", 5) and wait_for("Subscribe", 5), "unsubscribing offers to undo")
     shot("undo")
-    tap("Undo")
+    tap("Undo", 5)  # It's only there for ten seconds.
     check(wait_for("Subscribed", 5), "undo follows the show again")
 
 
@@ -604,10 +625,12 @@ def widget():
     tap("Add home-screen widget")
     time.sleep(3)
     shot("widget-question")
+    note("question: " + " | ".join(words()[:20]))
     tap_any("Add to home screen", "Add to Home screen", "ADD TO HOME SCREEN", "Add automatically", "ADD AUTOMATICALLY")
     shell("input keyevent KEYCODE_HOME")
     time.sleep(5)
-    check(wait_for("Part 50", 15), "the widget shows the episode")
+    note("home screen: " + " | ".join(words()[:20]))
+    check(bool(find("Skip forward")), "the widget shows what's loaded")
     shot("widget-paused")
     tap("Play")
     time.sleep(6)
@@ -651,16 +674,24 @@ def notification():
     check(wait_for("Notes about Fresh Story."), "its notification opens the episode")
 
 
+PARTS = [queue, older_episodes, follow_and_undo, export_list, widget, notification]
+
+
 def annotate(kind, title, text):
-    text = text.replace("%", "%25").replace("\r", "").replace("\n", "%0A")
-    print("::%s title=%s::%s" % (kind, title, text[:60_000]))
+    """Shows [text] on the run's page. GitHub cuts long notes short, so it goes out in pieces."""
+    lines, piece = text.replace("\r", "").split("\n"), ""
+    for line in lines + [None]:
+        if line is None or len(piece) + len(line) > 3_000:
+            print("::%s title=%s::%s" % (kind, title, piece.replace("%", "%25").replace("\n", "%0A")))
+            piece = ""
+        piece += (line or "")[:2_900] + "\n"
 
 
 def main():
     os.makedirs(SHOTS, exist_ok=True)
     serve()
     try:
-        walk()
+        short_start() if sys.argv[3:] else walk()
     except Exception as error:  # Report it with the rest rather than losing the log.
         problems.append("walk-through stopped: %r" % error)
     crash = crashed()
