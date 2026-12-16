@@ -1,0 +1,51 @@
+name: Charts trial
+
+# A one-off look at whether Podcast Index's weekly database makes good "Popular" lists. It only
+# reports its results; nothing is published and the app doesn't use them.
+on:
+  push:
+    branches: [weekly-charts-trial]
+    paths: [scripts/charts.py, .github/workflows/charts-trial.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: charts-trial
+  cancel-in-progress: true
+
+jobs:
+  charts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Find this week's database
+        id: source
+        run: |
+          curl -fsSIL -A "$AGENT" "$SOURCE" | tr -d '\r' | tee headers.txt
+          echo "version=$(grep -iE '^(etag|last-modified):' headers.txt | md5sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      # Kept between runs, so trying another way of ranking doesn't download it again.
+      - uses: actions/cache@v5
+        id: cache
+        with:
+          path: feeds.db.tgz
+          key: feeds-${{ steps.source.outputs.version }}
+      - name: Download
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: curl -fsSL -A "$AGENT" --retry 3 -o feeds.db.tgz "$SOURCE"
+      - name: Unpack
+        run: |
+          df -h / /mnt | cat
+          sudo mkdir -p /mnt/feeds && sudo chown "$USER" /mnt/feeds
+          tar -xzf feeds.db.tgz -C /mnt/feeds
+          ls -lhR /mnt/feeds
+      - name: Build the lists
+        run: python3 scripts/charts.py "$(find /mnt/feeds -name '*.db' | head -1)" charts.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: charts
+          path: charts.json
+    env:
+      SOURCE: https://public.podcastindex.org/podcastindex_feeds.db.tgz
+      AGENT: ListenPodcastCharts/0.1 (+https://github.com/jawsh207/Podcast)
