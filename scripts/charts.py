@@ -3,7 +3,7 @@
 
 Podcast Index's weekly database says which shows exist, what they're about and whether they're
 still going. Its popularity score can't rank them: tens of thousands share the top value. So the
-order comes from how often people read each podcast's English Wikipedia article. Wikidata connects
+order comes from how often people read each podcast's English Wikipedia article in the last 30 days. Wikidata connects
 the two. None of this needs a key, and all of it may be reused: the database's terms allow
 redistribution, and Wikidata and the page views are in the public domain (CC0).
 
@@ -26,6 +26,7 @@ import urllib.request
 DATABASE, OUTPUT = sys.argv[1], sys.argv[2]
 AGENT = "ListenPodcastCharts/1.0 (https://github.com/jawsh207/Podcast)"
 ACTIVE_DAYS = 45
+VIEW_DAYS = 30
 WELL_KNOWN = 50
 PER_TOPIC = 30
 # Fewer shows than this means a source has changed or failed. A normal week has almost 400.
@@ -134,16 +135,13 @@ def own_article(show, names):
 
 articles = {apple: own_article(show, candidates[apple]) for apple, show in shows.items()}
 
-# The last three whole months of page views by people, not bots.
-this_month = datetime.date.today().replace(day=1)
-last = this_month - datetime.timedelta(days=1)
-first = last
-for _ in range(2):
-    first = first.replace(day=1) - datetime.timedelta(days=1)
-span = "%s00/%s00" % (first.replace(day=1).strftime("%Y%m%d"), last.strftime("%Y%m%d"))
+# Page views by people, not bots. The latest day or two may not have been counted yet.
+last = datetime.datetime.now(datetime.timezone.utc).date() - datetime.timedelta(days=2)
+first = last - datetime.timedelta(days=VIEW_DAYS - 1)
+span = "%s00/%s00" % (first.strftime("%Y%m%d"), last.strftime("%Y%m%d"))
 for apple, show in shows.items():
     name = urllib.parse.quote(urllib.parse.unquote(articles[apple]), safe="")
-    views = fetch("https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia/all-access/user/%s/monthly/%s"
+    views = fetch("https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia/all-access/user/%s/daily/%s"
                   % (name, span))
     show["views"] = sum(item["views"] for item in views["items"]) if views else 0
     time.sleep(0.1)

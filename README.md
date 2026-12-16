@@ -41,7 +41,7 @@ The pictures in `docs/screenshots/` are from version 1.0 and need taking again.
 - **Nothing needs a key.** Search uses Podcast Index's keyless search.
 - **The lists of well-known shows** on Explore are made by this project from open data. Once a week
   `charts.yml` takes the shows from Podcast Index's public database, orders them by how often
-  people read their English Wikipedia articles (found through Wikidata), and publishes the result
+  people read their English Wikipedia articles in the last 30 days (found through Wikidata), and publishes the result
   on the `charts` branch. The app downloads that one file from GitHub. It shows what people are
   curious about, not how many listen, and only covers shows with an article.
 - Each topic starts with its well-known shows and is filled up by searching for its name.
