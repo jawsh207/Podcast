@@ -6,6 +6,15 @@ Material 3 Expressive, wallpaper colours, Google Sans Flex, a shared search pill
 shortcut, grouped cards, a three-item short navigation bar, spring screen transitions, predictive
 back and a player that shrinks into the mini player.
 
+## Screenshots
+
+<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" width="200" alt="Home"> <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" width="200" alt="Now playing"> <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3.png" width="200" alt="A show">
+
+<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4.png" width="200" alt="Library"> <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5.png" width="200" alt="Home in dark mode"> <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/6.png" width="200" alt="Settings">
+
+Taken on an emulator with made-up shows and original covers, by the Screenshots workflow. It puts new ones
+on the `screenshots` branch, to be looked over before they're copied here.
+
 ## Features
 
 - **Home**: carry on where you stopped, see new episodes and open the shows you follow. Until you
@@ -32,8 +41,6 @@ back and a player that shrinks into the mini player.
 The search pill opens **Search**; the gear opens **Settings**. Tapping an episode opens its page;
 its play button plays it, and its menu queues, downloads or marks it. The mini player sits at the
 bottom of every screen except Settings.
-
-The pictures in `docs/screenshots/` show the old four-tab design and need taking again.
 
 ## Where podcasts come from
 
@@ -118,6 +125,11 @@ To release a version, do one of these:
 
 The run tests the app, signs it, uses that APK on an emulator, and only then creates the tag and the
 release page. If it fails, nothing is published; fix it and push, or run it again.
+
+## Zapstore
+
+`zapstore.yaml` is the listing for [Zapstore](https://zapstore.dev), the Nostr app store: the text, the
+pictures above, and where releases come from (each GitHub release's signed APK and notes).
 
 ## Permissions
 

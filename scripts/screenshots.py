@@ -186,7 +186,10 @@ def take():
     shell("cmd uimode night no")
     time.sleep(5)
     home()
-    shell("input swipe 400 650 1000 650 200")  # The row stays on the older episodes otherwise.
+    # The list and its first row both stay on what was there before anything was played.
+    shell("input swipe 540 1100 540 1900 300")
+    time.sleep(8)
+    shell("input swipe 400 650 1000 650 200")
     time.sleep(3)
     shot("home")
     shell("cmd uimode night yes")
