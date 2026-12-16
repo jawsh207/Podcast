@@ -8,7 +8,7 @@ on:
     - cron: "23 5 * * 1"
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, weekly-charts-trial]
     paths: [scripts/charts.py, .github/workflows/charts.yml]
 
 permissions:
