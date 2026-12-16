@@ -144,11 +144,12 @@ def tap_any(*texts):
 
 
 def scroll_to(text, swipes=6):
-    """Scrolls down until [text] is on screen."""
+    """Scrolls down until [text] is on screen, clear of the title bar and Android's own buttons."""
     for _ in range(swipes):
-        if find(text):
+        spot = find(text)
+        if spot and 400 < spot[1] < 2000:
             return True
-        shell("input swipe 540 1700 540 700 300")
+        shell("input swipe 540 1500 540 900 400")
         time.sleep(1)
     return bool(find(text))
 
