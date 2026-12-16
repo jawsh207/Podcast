@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -26,6 +27,7 @@ import app.listen.podcast.ui.components.EpisodeRow
 import app.listen.podcast.ui.components.ShelfCard
 import app.listen.podcast.ui.components.ShelfHeader
 import app.listen.podcast.ui.components.ShowShelf
+import app.listen.podcast.ui.components.StayAtStart
 import app.listen.podcast.ui.components.rememberTabListState
 import app.listen.podcast.ui.explore.TopicShelf
 
@@ -46,6 +48,17 @@ fun HomeTab(viewModel: PodcastViewModel, onOpen: (Screen) -> Unit, modifier: Mod
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val starting = ready && stored.subscriptions.isEmpty() && stored.recent.isEmpty()
 
+    val list = rememberTabListState()
+    StayAtStart(
+        list,
+        first = when {
+            home.continueListening.isNotEmpty() -> "continue"
+            home.shows.isNotEmpty() -> "shows"
+            home.newEpisodes.isNotEmpty() -> "new"
+            else -> null
+        },
+    )
+
     PullToRefreshBox(
         isRefreshing = refreshing,
         onRefresh = {
@@ -59,13 +72,15 @@ fun HomeTab(viewModel: PodcastViewModel, onOpen: (Screen) -> Unit, modifier: Mod
     ) {
         LazyColumn(
             Modifier.fillMaxSize(),
-            state = rememberTabListState(),
+            state = list,
             contentPadding = PaddingValues(bottom = 16.dp),
         ) {
             if (home.continueListening.isNotEmpty()) {
                 item(key = "continue") {
                     ShelfHeader(stringResource(R.string.continue_listening))
-                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp)) {
+                    val row = rememberLazyListState()
+                    StayAtStart(row, home.continueListening.first().id)
+                    LazyRow(state = row, contentPadding = PaddingValues(horizontal = 16.dp)) {
                         items(home.continueListening, key = { it.id }) { episode ->
                             val at = stored.startPositionOf(episode)
                             ShelfCard(

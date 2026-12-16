@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -111,7 +112,9 @@ fun ShelfCard(
 /** A sideways row of shows. */
 @Composable
 fun ShowShelf(shows: List<Podcast>, onOpen: (Podcast) -> Unit) {
-    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp)) {
+    val list = rememberLazyListState()
+    StayAtStart(list, shows.firstOrNull()?.id)
+    LazyRow(state = list, contentPadding = PaddingValues(horizontal = 16.dp)) {
         items(shows, key = { it.id }) { show ->
             ShelfCard(show.artworkUrl, show.title, show.author, onClick = { onOpen(show) })
         }
