@@ -61,7 +61,7 @@ class PodcastApi {
     }
 }
 
-internal const val HTTP_USER_AGENT = "ListenPodcast/1.1 (Android; +https://github.com/jawsh207/Podcast)"
+internal const val HTTP_USER_AGENT = "ListenPodcast/0.1 (Android; +https://github.com/jawsh207/Podcast)"
 internal const val HTTP_MAX_REDIRECTS = 12
 
 /** Shared timeout, redirect and header setup for directory, feed and download requests. */
