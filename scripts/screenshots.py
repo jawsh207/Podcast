@@ -133,6 +133,15 @@ def open_show(key):
     check(wait_for(SHOWS[key][1], exact=False), SHOWS[key][0] + " opens")
 
 
+def starts_with(episode):
+    """Whether "Continue listening" is on screen with [episode] as its first card, fully in view."""
+    seen = nodes()
+    header = [n for n in seen if n.get("text") == "Continue listening"]
+    cards = [n for n in seen if n.get("text") == episode]
+    left = int(re.findall(r"-?\d+", cards[0].get("bounds"))[0]) if cards else -1
+    return bool(header) and 30 < left < 120
+
+
 def take():
     note(adb("install", "-r", APK).strip())
     shell("pm grant %s android.permission.POST_NOTIFICATIONS" % PACKAGE)
@@ -173,6 +182,7 @@ def take():
     shell("cmd uimode night no")
     time.sleep(5)
     home()
+    check(starts_with(SHOWS[STARTED[-1][0]][4][0][0]), "Home starts with the episode played last")
     shot("home")
     shell("cmd uimode night yes")
     time.sleep(5)
