@@ -171,17 +171,16 @@ def serve():
           </channel></rss>""" % (item.format("Second Story", "two", 2), item.format("First Story", "one", 1)))
     with open(os.path.join(SITE, "feed.xml")) as feed, open(os.path.join(SITE, "other.xml"), "w") as other:
         other.write(feed.read().replace("Test Show", "Other Show").replace("First Story", "Third Story"))
+    start_server()
+
+
+def start_server():
     server = http.server.ThreadingHTTPServer(("", 8123), partial(Files, directory=SITE))
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
 
-def import_list():
-    """Imports a subscription list through Android's file picker, as someone switching apps would."""
-    path = os.path.join(SITE, "podcasts.opml")
-    with open(path, "w") as out:
-        out.write('<opml version="1.0"><body><outline text="Folder">'
-                  '<outline type="rss" text="Imported" xmlUrl="http://10.0.2.2:8123/other.xml?a=1&b=2"/>'
-                  '<outline type="rss" text="Test Show" xmlUrl="%s"/></outline></body></opml>' % FEED)
+def pick_list(path):
+    """Chooses the subscription list at [path] in Android's file picker, starting from the Library tab."""
     adb("push", path, "/sdcard/Download/podcasts.opml")
     tap("Library")
     tap("Settings")
@@ -197,6 +196,16 @@ def import_list():
         tap("Downloads", last=True)
     shot("file-picker")
     tap("podcasts.opml")
+
+
+def import_list():
+    """Imports a subscription list, as someone switching apps would."""
+    path = os.path.join(SITE, "podcasts.opml")
+    with open(path, "w") as out:
+        out.write('<opml version="1.0"><body><outline text="Folder">'
+                  '<outline type="rss" text="Imported" xmlUrl="http://10.0.2.2:8123/other.xml?a=1&b=2"/>'
+                  '<outline type="rss" text="Test Show" xmlUrl="%s"/></outline></body></opml>' % FEED)
+    pick_list(path)
     check(wait_for("Added 1 show", 8), "importing follows only the show that is new")
     back()
     check(wait_for("Other Show", 20), "the imported show's details are read from its feed")
@@ -297,24 +306,28 @@ def walk():
     shot("downloads")
 
 
-os.makedirs(SHOTS, exist_ok=True)
-serve()
-try:
-    walk()
-except Exception as error:  # Report it with the rest rather than losing the log.
-    problems.append("walk-through stopped: %r" % error)
-crash = crashed()
-alive = bool(shell("pidof " + PACKAGE).strip())
-if crash or not alive:
-    problems.append("the app crashed" if crash else "the app is not running at the end")
-
-
 def annotate(kind, title, text):
     text = text.replace("%", "%25").replace("\r", "").replace("\n", "%0A")
     print("::%s title=%s::%s" % (kind, title, text[:60_000]))
 
 
-annotate("notice", "Walk-through", "\n".join(log))
-if problems:
-    annotate("error", "Walk-through", "\n".join(problems) + "\n" + crash[:6000])
-    sys.exit(1)
+def main():
+    os.makedirs(SHOTS, exist_ok=True)
+    serve()
+    try:
+        walk()
+    except Exception as error:  # Report it with the rest rather than losing the log.
+        problems.append("walk-through stopped: %r" % error)
+    crash = crashed()
+    alive = bool(shell("pidof " + PACKAGE).strip())
+    if crash or not alive:
+        problems.append("the app crashed" if crash else "the app is not running at the end")
+
+    annotate("notice", "Walk-through", "\n".join(log))
+    if problems:
+        annotate("error", "Walk-through", "\n".join(problems) + "\n" + crash[:6000])
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
