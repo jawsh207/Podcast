@@ -104,6 +104,16 @@ def back():
     time.sleep(2)
 
 
+def home():
+    """Back to the Home tab from wherever we are."""
+    for _ in range(4):
+        if wait_for("Library", 2):
+            break
+        back()
+    tap("Home")
+    time.sleep(3)
+
+
 def player():
     """The app's media session: (playing, position in ms)."""
     dump = shell("dumpsys media_session")
@@ -113,6 +123,19 @@ def player():
         return False, -1
     playing = state[1] == "PLAYING" or state[1] == "3" or state[2] == "3"
     return playing, int(state[3])
+
+
+def settle():
+    """Lets a freshly started emulator catch up, and clears its own "System UI isn't responding" message."""
+    shell("settings put global hide_error_dialogs 1")
+    time.sleep(30)
+    for _ in range(6):
+        if not find("isn't responding", exact=False):
+            return
+        spot = find("Wait")
+        if spot:
+            shell("input tap %d %d" % spot)
+        time.sleep(15)
 
 
 def crashed():
@@ -213,10 +236,12 @@ def import_list():
 
 
 def walk():
+    settle()
     note(adb("install", "-r", APK).strip())
     adb("logcat", "-c")
     shell("am start -W -n " + ACTIVITY)
-    check(wait_for("Search podcasts", 60), "the app opens on Home")
+    if not check(wait_for("Search podcasts", 90), "the app opens on Home"):
+        return
     time.sleep(8)
     shot("home-empty")
     tap("Explore")
@@ -242,6 +267,11 @@ def walk():
     tap("Subscribe")
     check(wait_for("Subscribed"), "the show can be followed")
     shot("show")
+    home()
+    check(wait_for("Your shows"), "Home shows the followed show")
+    tap("Library")
+    tap("Test Show")
+    check(wait_for("Subscribed"), "the show opens from Library")
 
     shell("input swipe 540 1700 540 700 300")
     time.sleep(2)
@@ -270,8 +300,36 @@ def walk():
     tap("Queue")
     check(wait_for("Up next"), "the queue opens")
     back()
-    back()
+    home()
+    check(bool(find("Continue listening")), "Home shows what was just played without scrolling")
+    shot("home-after-playing")
+
+    # The same for the row itself: the second episode must be the first card, fully in view.
+    tap("Library")
+    tap("Test Show")
+    wait_for("Subscribed")
+    shell("input swipe 540 1700 540 700 300")
     time.sleep(2)
+    tap("Second Story")
+    tap("Play")
+    time.sleep(5)
+    tap("Second Story", last=True)
+    wait_for("Now playing")
+    tap("Skip forward 30 seconds")
+    time.sleep(8)
+    home()
+    cards = [n for n in nodes() if n.get("text") in ("First Story", "Second Story")]
+    check(bool(cards) and cards[0].get("text") == "Second Story", "the newest episode comes first in its row")
+    shot("home-after-second")
+    tap("Library")
+    tap("Test Show")
+    wait_for("Subscribed")
+    shell("input swipe 540 1700 540 700 300")
+    time.sleep(2)
+    tap("First Story")
+    tap("Resume")
+    time.sleep(6)
+    home()
 
     # Swipe the app away while it plays, stop it a little later, and see where it carries on.
     task = re.search(r"taskId=(\d+)[^\n]*" + PACKAGE, shell("am stack list")) or \

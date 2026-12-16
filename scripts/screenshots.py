@@ -16,8 +16,8 @@ from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
 from xml.sax.saxutils import escape
 
-from walkthrough import (ACTIVITY, APK, PACKAGE, SHOTS, SITE, adb, annotate, back, check, find, log, nodes, note,
-                         pick_list, problems, shell, shot, start_server, tap, wait_for)
+from walkthrough import (ACTIVITY, APK, PACKAGE, SHOTS, SITE, adb, annotate, back, check, home, log, nodes, note,
+                         pick_list, problems, settle, shell, shot, start_server, tap, wait_for)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = "http://10.0.2.2:8123/"
@@ -105,11 +105,10 @@ def silence(name, seconds):
 
 def tidy_system_bars():
     """Gesture navigation, a full battery and signal, and no notification icons, as in store pictures."""
-    shell("settings put global hide_error_dialogs 1")  # "System UI isn't responding", on a slow start.
-    time.sleep(45)  # The emulator is still busy just after it starts.
+    settle()
     shell("cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural")
     shell("settings put global sysui_demo_allowed 1")
-    time.sleep(30)  # The system's own screens restart for this.
+    settle()  # The system's own screens restart for this.
     for extra in ("enter", "clock -e hhmm 1000", "battery -e level 100 -e plugged false",
                   "network -e mobile hide", "network -e wifi show -e level 4 -e fully true",
                   "notifications -e visible false"):
@@ -134,24 +133,12 @@ def open_show(key):
     check(wait_for(SHOWS[key][1], exact=False), SHOWS[key][0] + " opens")
 
 
-def home():
-    """Back to the Home tab from wherever we are."""
-    for _ in range(4):
-        if wait_for("Library", 2):
-            break
-        back()
-    tap("Home")
-    time.sleep(3)
-
-
 def take():
     note(adb("install", "-r", APK).strip())
     shell("pm grant %s android.permission.POST_NOTIFICATIONS" % PACKAGE)
     shell("cmd uimode night no")
     tidy_system_bars()
     shell("am start -W -n " + ACTIVITY)
-    if find("Wait"):
-        tap("Wait")
     if not check(wait_for("Search podcasts", 90), "the app opens"):
         return
     pick_list(os.path.join(SITE, "podcasts.opml"))
