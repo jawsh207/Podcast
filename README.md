@@ -1,8 +1,7 @@
 # Podcast
 
 An open-source podcast app for Android 16 and later, licensed under Apache 2.0.
-It follows the shared look and motion of [Clock](https://github.com/jawsh207/Clock),
-[Siphon](https://github.com/jawsh207/Siphon) and [Pluck](https://github.com/jawsh207/Pluck):
+It follows the shared look and motion of [Siphon](https://github.com/jawsh207/Siphon) and [Pluck](https://github.com/jawsh207/Pluck):
 Material 3 Expressive, wallpaper colours, Google Sans Flex, a shared search pill with a settings
 shortcut, grouped cards, a four-item short navigation bar, spring screen transitions, predictive
 back and a player that shrinks into the mini player.
