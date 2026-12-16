@@ -103,13 +103,16 @@ def silence(name, seconds):
         sound.writeframes(bytes([128]) * 8000 * seconds)
 
 
-def tidy_status_bar():
-    """A full battery and signal, and no notification icons, as in store pictures."""
+def tidy_system_bars():
+    """Gesture navigation, a full battery and signal, and no notification icons, as in store pictures."""
+    shell("cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural")
     shell("settings put global sysui_demo_allowed 1")
+    time.sleep(8)  # The system's own screens restart for this.
     for extra in ("enter", "clock -e hhmm 1000", "battery -e level 100 -e plugged false",
-                  "network -e wifi show -e level 4 -e fully true",
-                  "network -e mobile show -e datatype none -e level 4", "notifications -e visible false"):
-        shell("am broadcast -a com.android.systemui.demo -e command " + extra)
+                  "network -e mobile hide", "network -e wifi show -e level 4 -e fully true",
+                  "notifications -e visible false"):
+        shell("am broadcast -p com.android.systemui -a com.android.systemui.demo -e command " + extra)
+        time.sleep(1)
 
 
 def seek(part):
@@ -143,13 +146,18 @@ def take():
     note(adb("install", "-r", APK).strip())
     shell("pm grant %s android.permission.POST_NOTIFICATIONS" % PACKAGE)
     shell("cmd uimode night no")
-    tidy_status_bar()
+    tidy_system_bars()
     shell("am start -W -n " + ACTIVITY)
     check(wait_for("Search podcasts", 60), "the app opens")
     pick_list(os.path.join(SITE, "podcasts.opml"))
     check(wait_for("Added %d shows" % len(SHOWS), 10), "the shows are added")
     back()
     time.sleep(20)  # Every feed and cover is read.
+    for key in ("saltmarsh", "allotment"):
+        open_show(key)
+        tap(SHOWS[key][4][0][0])
+        tap("Download")
+        home()
 
     for key, number, part in STARTED:
         episode = SHOWS[key][4][number][0]
@@ -173,6 +181,8 @@ def take():
     shell("cmd uimode night no")
     time.sleep(5)
     home()
+    shell("input swipe 400 650 1000 650 200")  # The row stays on the older episodes otherwise.
+    time.sleep(3)
     shot("home")
     shell("cmd uimode night yes")
     time.sleep(5)
@@ -191,6 +201,9 @@ def take():
     shot("library")
     tap("Settings")
     time.sleep(2)
+    for _ in range(2):  # It opens where it was left.
+        shell("input swipe 540 900 540 1900 200")
+        time.sleep(1)
     shot("settings")
 
 
