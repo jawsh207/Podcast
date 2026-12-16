@@ -1,0 +1,102 @@
+name: Zapstore publish
+
+# Lists the newest GitHub release on Zapstore (zapstore.dev), using zapstore.yaml. Run it by hand after
+# a release or a change to the listing, with your signer app open. See "Zapstore" in the README.
+#
+# A test run reads the listing, fetches the APK and signs a claim, but sends nothing. That also happens,
+# with a throwaway key, whenever these files change.
+on:
+  workflow_dispatch:
+    inputs:
+      npub:
+        description: Your Nostr public key (npub1…). Not needed for a test run
+        default: ""
+      test:
+        description: Test run (sends nothing)
+        type: boolean
+        default: false
+  push:
+    paths: [zapstore.yaml, scripts/zapstore/**, .github/workflows/zapstore.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zapstore
+
+env:
+  # Zapstore's publisher, pinned to the source that release_key.go was written for.
+  ZSP_TAG: v2.2.0
+  ZSP_COMMIT: d9193ccbb2c45e84afd6c4902bbeedcf5011067f
+
+jobs:
+  zapstore:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      BY_HAND: ${{ github.event_name == 'workflow_dispatch' && 'yes' || '' }}
+      TEST: ${{ (github.event_name != 'workflow_dispatch' || inputs.test) && 'yes' || '' }}
+      NPUB: ${{ inputs.npub }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check what's needed
+        env:
+          SIGN_WITH: ${{ secrets.SIGN_WITH }}
+        run: |
+          if [ -n "$TEST" ]; then exit 0; fi
+          [[ "$NPUB" == npub1* ]] || { echo "::error title=Zapstore::Type your npub when you run this."; exit 1; }
+          [[ "$SIGN_WITH" == bunker://* ]] || { echo "::error title=Zapstore::Add the SIGN_WITH secret: a bunker:// link from your signer app."; exit 1; }
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache: false
+      - name: Build Zapstore's publisher
+        run: |
+          git clone -q --depth 1 --branch "$ZSP_TAG" https://github.com/zapstore/zsp "$RUNNER_TEMP/zsp"
+          cp scripts/zapstore/release_key.go "$RUNNER_TEMP/zsp/cmd/zsp/"
+          cd "$RUNNER_TEMP/zsp"
+          [ "$(git rev-parse HEAD)" = "$ZSP_COMMIT" ] || { echo "::error::$ZSP_TAG has changed."; exit 1; }
+          sed -i 's/ProofSigner: *hotboxProofSigner(),/ProofSigner: releaseKeySigner(),/' cmd/zsp/publish.go
+          grep -q 'releaseKeySigner()' cmd/zsp/publish.go
+          go build -o "$RUNNER_TEMP/zsp-tool" ./cmd/zsp 2>&1 | tee "$RUNNER_TEMP/zapstore.log"
+      - name: Set up the signing key
+        env:
+          RELEASE: ${{ env.BY_HAND }}
+          KEYSTORE_BASE64: ${{ env.BY_HAND && secrets.KEYSTORE_BASE64 || '' }}
+          KEYSTORE_PASSWORD: ${{ env.BY_HAND && secrets.KEYSTORE_PASSWORD || '' }}
+          KEY_ALIAS: ${{ env.BY_HAND && secrets.KEY_ALIAS || '' }}
+          KEY_PASSWORD: ${{ env.BY_HAND && secrets.KEY_PASSWORD || '' }}
+        run: scripts/release.sh key "$RUNNER_TEMP"
+      - name: Publish
+        env:
+          SIGN_WITH: ${{ !env.TEST && secrets.SIGN_WITH || '' }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          value() { sed -n "s/^$1=//p" keystore.properties | sed 's/\\\\/\\/g'; }
+          export CLAIM_KEYSTORE="$RUNNER_TEMP/signing.jks" CLAIM_NPUB="$NPUB" CLAIM_TEST="$TEST"
+          CLAIM_ALIAS=$(value keyAlias); KEYSTORE_PASSWORD=$(value storePassword); KEYSTORE_KEY_PASSWORD=$(value keyPassword)
+          export CLAIM_ALIAS KEYSTORE_PASSWORD KEYSTORE_KEY_PASSWORD
+          if [ -n "$TEST" ]; then
+            unset SIGN_WITH
+            # Any valid key does, since the claim isn't sent. This is the curve's own starting point.
+            CLAIM_NPUB=${NPUB:-79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798}
+          else
+            # A signer ties a bunker link to the first program that uses it, and zsp would be a new one on
+            # every machine. Deriving its key from the link keeps it the same program each time.
+            BUNKER=$(sed -E 's|^bunker://([0-9a-fA-F]{64}).*|\1|' <<< "$SIGN_WITH" | tr A-F a-f)
+            FOLDER="${XDG_CONFIG_HOME:-$HOME/.config}/zsp/bunker-keys"
+            (umask 077; mkdir -p "$FOLDER"; printf 'podcast-zapstore:%s' "$SIGN_WITH" | sha256sum | cut -c1-64 > "$FOLDER/$BUNKER.key")
+            echo "::notice title=Zapstore::Open your signer app and approve the connection, then each signature."
+          fi
+          "$RUNNER_TEMP/zsp-tool" publish --json 2>&1 | tee "$RUNNER_TEMP/zapstore.log"
+      - name: Say how it went
+        if: always()
+        run: |
+          if [ ! -s "$RUNNER_TEMP/zapstore.log" ]; then exit 0; fi
+          if [ "${{ job.status }}" = success ]; then KIND=notice; else KIND=error; fi
+          TEXT=$(tail -c 3000 "$RUNNER_TEMP/zapstore.log" | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+          echo "::$KIND title=Zapstore::$TEXT"
+          rm -f "$RUNNER_TEMP/signing.jks" keystore.properties
