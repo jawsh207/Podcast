@@ -16,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
 from xml.sax.saxutils import escape
 
-from walkthrough import (ACTIVITY, APK, PACKAGE, SHOTS, SITE, adb, annotate, back, check, find, log, nodes, note,
+from walkthrough import (ACTIVITY, APK, PACKAGE, SHOTS, SITE, adb, annotate, back, check, find, home, log, nodes, note,
                          pick_list, problems, shell, shot, start_server, tap, wait_for)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -132,16 +132,6 @@ def open_show(key):
     tap("Library")
     tap(SHOWS[key][0])
     check(wait_for(SHOWS[key][1], exact=False), SHOWS[key][0] + " opens")
-
-
-def home():
-    """Back to the Home tab from wherever we are."""
-    for _ in range(4):
-        if wait_for("Library", 2):
-            break
-        back()
-    tap("Home")
-    time.sleep(3)
 
 
 def take():

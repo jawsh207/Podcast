@@ -104,6 +104,16 @@ def back():
     time.sleep(2)
 
 
+def home():
+    """Back to the Home tab from wherever we are."""
+    for _ in range(4):
+        if wait_for("Library", 2):
+            break
+        back()
+    tap("Home")
+    time.sleep(3)
+
+
 def player():
     """The app's media session: (playing, position in ms)."""
     dump = shell("dumpsys media_session")
@@ -242,6 +252,10 @@ def walk():
     tap("Subscribe")
     check(wait_for("Subscribed"), "the show can be followed")
     shot("show")
+    home()
+    check(wait_for("Your shows"), "Home shows the followed show")
+    tap("Test Show")
+    check(wait_for("Subscribed"), "the show opens from Home")
 
     shell("input swipe 540 1700 540 700 300")
     time.sleep(2)
@@ -270,8 +284,8 @@ def walk():
     tap("Queue")
     check(wait_for("Up next"), "the queue opens")
     back()
-    back()
-    time.sleep(2)
+    home()
+    check(bool(find("Continue listening")), "Home shows what was just played without scrolling")
 
     # Swipe the app away while it plays, stop it a little later, and see where it carries on.
     task = re.search(r"taskId=(\d+)[^\n]*" + PACKAGE, shell("am stack list")) or \
