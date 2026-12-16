@@ -95,8 +95,6 @@ jobs:
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 50
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -120,15 +118,6 @@ jobs:
         with:
           name: screenshots
           path: ${{ runner.temp }}/screenshots
-
-      - name: TEMPORARY pictures
-        if: always()
-        env:
-          TOKEN: ${{ github.token }}
-        run: |
-          cd "$(mktemp -d)"; git init -q -b screenshots; cp "$RUNNER_TEMP"/screenshots/*.png .; git add .
-          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Walk-through pictures"
-          git push -qf "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" screenshots
 
   # Publishes the APK that the walk-through just used.
   publish:

@@ -21,11 +21,17 @@ on the `screenshots` branch, to be looked over before they're copied here.
   follow something, it suggests a few shows. Pull down to refresh.
 - **Explore**: well-known shows, then rows for 16 topics, each with a full list.
 - **Library**: downloads, recently played episodes and every show you follow.
-- **Import**: bring your subscriptions over from another podcast app with an OPML file, from
-  Settings or an empty Library.
+- **Import and export**: bring your subscriptions over from another podcast app with an OPML file, or
+  save yours as one, in Settings.
 - **Search**: find shows by name or host, with past searches. Paste an RSS feed link to add it directly.
 - **Episode pages**: notes, progress and buttons, without disturbing what's playing.
-- **Playback**: background playback, a queue, a sleep timer (minutes or end of episode), speed (1x
+- **Show pages**: the newest episodes, and all the older ones when you ask for them.
+- **Queue**: drag episodes into order. It's still there after the app or phone restarts, and a headset's
+  play button picks it up again.
+- **Chapters**: from the show's feed or inside its MP3s. Tap one in the player to jump to it.
+- **New-episode notifications**, if you turn them on.
+- **Home-screen widget**: what's playing, with play and skip buttons.
+- **Playback**: background playback, a sleep timer (minutes or end of episode), speed (1x
   to 2x), and skip lengths that also apply to the notification and headset buttons. Drag Now
   playing down to shrink it into the mini player.
 - **Downloads**: offline listening, on Wi-Fi only if you like.
@@ -148,20 +154,23 @@ years. Tick **Test run** to check everything without sending anything.
 | Internet, network state | Load shows, feeds and episodes |
 | Foreground service (media playback) | Keep audio playing when the app is in the background |
 | Wake lock | Keep playback running with the screen off |
+| Notifications | New episodes. Only asked for when you turn them on |
 
-The app doesn't ask to send notifications: Android shows playback and download ones itself. No
-storage permission is needed: downloads go in the app's own external files folder.
+Android shows the playback and download notifications itself. No storage permission is needed:
+downloads go in the app's own external files folder.
 
 ## Code map
 
 - `data/PodcastApi.kt`, `DirectoryParser.kt`, `Topics.kt`: the Podcast Index directory and feed requests.
 - `data/FeedParser.kt`: streaming RSS and Atom parsing, dates, durations and HTML cleanup.
-- `data/OpmlParser.kt`: subscription lists from other podcast apps.
+- `data/OpmlParser.kt`, `OpmlWriter.kt`: subscription lists from and for other podcast apps.
+- `data/Chapters.kt`, `playback/AudioChapters.kt`: chapters from feeds and from audio files.
 - `data/LibraryRules.kt`, `CacheMerge.kt`: how the library changes, as plain tested functions.
 - `data/LibraryFiles.kt`, `StoreJson.kt`, `PodcastStore.kt`: saving the library and settings.
 - `data/Downloads.kt`: offline episodes through Android's DownloadManager.
 - `data/PodcastRepository.kt`: one entry point to all of the above.
-- `work/BackgroundRefresh.kt`: background refresh of followed shows.
+- `work/`: background refresh of followed shows, and notifications about new episodes.
+- `widget/`: the home-screen widget.
 - `playback/`: the Media3 service (which also saves progress), the UI's connection to it, and the sleep timer.
 - `ui/PodcastApp.kt`, `Navigation.kt`: tabs, back stack, transitions and the player overlay.
 - `ui/PodcastViewModel.kt`: app state and actions.

@@ -12,8 +12,9 @@ description: |
   - Home carries on where you stopped and shows new episodes from the shows you follow.
   - Explore has well-known shows and 16 topics.
   - Search by name, or paste any RSS feed link.
-  - Bring your subscriptions over from another app with an OPML file.
-  - Background play with a queue, a sleep timer, speed control and notification buttons.
+  - Bring your subscriptions over from another app with an OPML file, and take them out again.
+  - Background play with a queue you can reorder, chapters, a sleep timer and speed control.
+  - A home-screen widget and, if you like, new-episode notifications.
   - Downloads for offline listening.
   - In your wallpaper's colours, light or dark.
 license: Apache-2.0
