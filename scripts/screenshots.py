@@ -16,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
 from xml.sax.saxutils import escape
 
-from walkthrough import (ACTIVITY, APK, PACKAGE, SHOTS, SITE, adb, annotate, back, check, log, nodes, note,
+from walkthrough import (ACTIVITY, APK, PACKAGE, SHOTS, SITE, adb, annotate, back, check, find, log, nodes, note,
                          pick_list, problems, shell, shot, start_server, tap, wait_for)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -105,9 +105,11 @@ def silence(name, seconds):
 
 def tidy_system_bars():
     """Gesture navigation, a full battery and signal, and no notification icons, as in store pictures."""
+    shell("settings put global hide_error_dialogs 1")  # "System UI isn't responding", on a slow start.
+    time.sleep(45)  # The emulator is still busy just after it starts.
     shell("cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural")
     shell("settings put global sysui_demo_allowed 1")
-    time.sleep(8)  # The system's own screens restart for this.
+    time.sleep(30)  # The system's own screens restart for this.
     for extra in ("enter", "clock -e hhmm 1000", "battery -e level 100 -e plugged false",
                   "network -e mobile hide", "network -e wifi show -e level 4 -e fully true",
                   "notifications -e visible false"):
@@ -148,7 +150,10 @@ def take():
     shell("cmd uimode night no")
     tidy_system_bars()
     shell("am start -W -n " + ACTIVITY)
-    check(wait_for("Search podcasts", 60), "the app opens")
+    if find("Wait"):
+        tap("Wait")
+    if not check(wait_for("Search podcasts", 90), "the app opens"):
+        return
     pick_list(os.path.join(SITE, "podcasts.opml"))
     check(wait_for("Added %d shows" % len(SHOWS), 10), "the shows are added")
     back()
