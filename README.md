@@ -8,66 +8,55 @@ back and a player that shrinks into the mini player.
 
 ## Features
 
-- **Home (Discovery)**: top podcasts and 16 browse topics, with one-tap subscribe buttons. Saved lists appear first while fresh data loads.
-- **Search**: find shows by name, host or topic. Paste an RSS feed link to add it directly.
-- **Subscriptions**: follow and unfollow shows, with a refresh button for all feeds.
-- **Show pages**: show art, author, description, category and a full episode list.
-- **Episodes**: continue listening where you stopped, plus the newest episodes from your shows.
-- **Downloads**: download episodes for offline listening, watch progress, cancel or remove them.
-- **Playback**: background playback with a media notification, a mini player, play/pause, a seek
-  bar, skip back and forward, playback speed (1x to 2x), and mark played/unplayed. Drag Now
-  playing down on its top bar or artwork to shrink it into the mini player's artwork; release
-  early and it springs back.
-- **Settings**: grouped rows with icons, choices in radio dialogs and a title that collapses into
-  the top bar: light, dark or system theme; skip lengths; playback speed; play/stream button on
-  episode cards; Wi-Fi-only downloads; refresh when the app opens; background updates (off, every
-  6 hours, every 12 hours or every day).
-- **Offline data**: saved discovery lists, show pages, subscriptions, episodes, progress and downloads survive restarts.
+- **Home**: carry on where you stopped, see new episodes and open the shows you follow. Until you
+  follow something, it suggests a few shows. Pull down to refresh.
+- **Explore**: well-known shows, then rows for 16 topics, each with a full list.
+- **Library**: downloads, recently played episodes and every show you follow.
+- **Import**: bring your subscriptions over from another podcast app with an OPML file, from
+  Settings or an empty Library.
+- **Search**: find shows by name or host, with past searches. Paste an RSS feed link to add it directly.
+- **Episode pages**: notes, progress and buttons, without disturbing what's playing.
+- **Playback**: background playback, a queue, a sleep timer (minutes or end of episode), speed (1x
+  to 2x), and skip lengths that also apply to the notification and headset buttons. Drag Now
+  playing down to shrink it into the mini player.
+- **Downloads**: offline listening, on Wi-Fi only if you like.
+- **Settings**: theme, skip lengths, speed, refresh when the app opens, background updates (off,
+  every 6 or 12 hours, or every day).
 
 ## Screens
 
-| Home | Subscriptions | Episodes | Downloads |
-| --- | --- | --- | --- |
-| Top shows and topics | Followed shows | Continue listening and latest | Offline episodes and progress |
-
-The search pill opens **Search**; the gear opens **Settings**. Tapping an episode opens **Now
-playing** without starting playback. Now playing rises over the screen it came from; pull down on
-its top bar or artwork, tap the down arrow, or use back to shrink it onto the mini player's
-artwork. The mini player sits above the bottom bar on Home and at the bottom of every other
-screen: artwork, title, show, play/pause and a thin progress line. Tapping the bar reopens Now
-playing. Screens slide and fade on springs, and predictive back shrinks the screen being dragged.
-Episodes have a download button by default; **Settings → Play button on episode cards** swaps it
-for a play/stream button that starts playback and opens Now playing.
-
-## Screenshots
-
-Taken on an Android 16 emulator with live directory data.
-
-| Home | Show | Now playing |
+| Home | Explore | Library |
 | --- | --- | --- |
-| ![Home with top shows](docs/screenshots/home.png) | ![Show page and episode list](docs/screenshots/show.png) | ![Now playing screen](docs/screenshots/player.png) |
+| Continue listening, your shows, new episodes | Well-known shows, then topics | Downloads, history, followed shows |
 
-| Mini player | Downloads | Settings |
-| --- | --- | --- |
-| ![Episode list with mini player](docs/screenshots/mini-player.png) | ![Downloads tab](docs/screenshots/downloads.png) | ![Settings screen with grouped rows](docs/screenshots/settings.png) |
+The search pill opens **Search**; the gear opens **Settings**. Tapping an episode opens its page;
+its play button plays it, and its menu queues, downloads or marks it. The mini player sits at the
+bottom of every screen except Settings.
 
-## Cached data and updates
+The pictures in `docs/screenshots/` are from version 1.0 and need taking again.
 
-Home lists and opened show pages are saved on the phone. The app shows saved data first, then
-refreshes it. Feeds are merged by episode id: new episodes are added, updated episodes replace
-older copies, and saved episodes that a feed no longer lists stay in the cache (up to 200 per show).
+## Where podcasts come from
 
-- **Refresh when app opens** (on by default): after the saved data appears, the app updates the
-top shows and subscribed feeds.
-- **Background updates** (off by default): schedules a periodic refresh with WorkManager when a
-network is available. Choices are every 6 hours, every 12 hours or every day.
-
-## How it gets podcasts
-
-- Show search, top charts and feed lookup use Apple's public Podcasts directory endpoints
-  (`itunes.apple.com` and `rss.marketingtools.apple.com`). No API key is needed.
-- Episodes are read directly from each show's public RSS feed, including the iTunes namespace.
+- The directory is [Podcast Index](https://podcastindex.org), an open, independent index. Apple's
+  and Google's directories are not used.
+- **Nothing needs a key.** Search uses Podcast Index's keyless search.
+- **The lists of well-known shows** on Explore are made by this project from open data. Once a week
+  `charts.yml` takes the shows from Podcast Index's public database, orders them by how often
+  people read their English Wikipedia articles in the last 30 days (found through Wikidata), and publishes the result
+  on the `charts` branch. The app downloads that one file from GitHub. It shows what people are
+  curious about, not how many listen, and only covers shows with an article.
+- Each topic starts with its well-known shows and is filled up by searching for its name.
+- Episodes are read directly from each show's own RSS feed. A feed that hasn't changed isn't
+  downloaded again.
 - No account, analytics or proprietary SDK is included.
+
+## What's kept on the phone
+
+The library is a set of small files in the app's private storage: one for progress, one per show
+for its episodes (up to 200 each), and a few for the rest. Followed shows are kept, along with the
+25 unfollowed ones opened most recently.
+
+Android's backup includes the library and settings, but not downloaded audio.
 
 ## Requirements
 
@@ -89,6 +78,7 @@ Release APK (R8-optimized; uses the debug key when no release key is configured)
 ```
 
 The APKs are in `app/build/outputs/apk/debug/` and `app/build/outputs/apk/release/`.
+The app id is `app.listen.podcast` (`app.listen.podcast.dev` for debug builds, which install beside it).
 `compileSdk` is 37 because Material 3 Expressive 1.5 requires it; the app installs on Android 16.
 
 ### Release signing
@@ -109,26 +99,28 @@ Without this file the release build is signed with the debug key, so it still in
 | Permission | Why |
 | --- | --- |
 | Internet, network state | Load shows, feeds and episodes |
-| Notifications | Playback controls and download alerts; asked on first start |
 | Foreground service (media playback) | Keep audio playing when the app is in the background |
 | Wake lock | Keep playback running with the screen off |
 
-No storage permission is needed: downloads go in the app's own external files folder.
+The app doesn't ask to send notifications: Android shows playback and download ones itself. No
+storage permission is needed: downloads go in the app's own external files folder.
 
 ## Code map
 
-- `data/PodcastApi.kt`, `DirectoryParser.kt`: directory search, top charts and lookup.
-- `data/FeedParser.kt`: RSS and iTunes episode parsing, dates, durations and HTML cleanup.
-- `data/CacheMerge.kt`: merges fresh feeds with saved episodes and show details.
-- `data/PodcastStore.kt`: DataStore persistence for discovery lists, show pages, subscriptions, episodes, progress and settings.
-- `data/PodcastRepository.kt`: caching, subscriptions, progress, and Android DownloadManager downloads.
-- `work/BackgroundRefresh.kt`: WorkManager background refresh worker and scheduler.
-- `playback/PlaybackService.kt`, `PlaybackController.kt`: Media3 ExoPlayer service and UI control.
+- `data/PodcastApi.kt`, `DirectoryParser.kt`, `Topics.kt`: the Podcast Index directory and feed requests.
+- `data/FeedParser.kt`: streaming RSS and Atom parsing, dates, durations and HTML cleanup.
+- `data/OpmlParser.kt`: subscription lists from other podcast apps.
+- `data/LibraryRules.kt`, `CacheMerge.kt`: how the library changes, as plain tested functions.
+- `data/LibraryFiles.kt`, `StoreJson.kt`, `PodcastStore.kt`: saving the library and settings.
+- `data/Downloads.kt`: offline episodes through Android's DownloadManager.
+- `data/PodcastRepository.kt`: one entry point to all of the above.
+- `work/BackgroundRefresh.kt`: background refresh of followed shows.
+- `playback/`: the Media3 service (which also saves progress), the UI's connection to it, and the sleep timer.
+- `ui/PodcastApp.kt`, `Navigation.kt`: tabs, back stack, transitions and the player overlay.
 - `ui/PodcastViewModel.kt`: app state and actions.
-- `ui/theme/Theme.kt`, `ui/components/`: theme, search pill, bottom bar, shared cards, grouped list rows and the mini player with its artwork anchor.
-- `ui/home`, `ui/subscriptions`, `ui/episodes`, `ui/downloads`: the four tabs.
-- `ui/PodcastApp.kt`: back stack, spring screen transitions, predictive back and the player overlay.
-- `ui/search`, `ui/show`, `ui/player`, `ui/settings`: the screens above the tabs; Now playing handles its shrink-into-mini drag and down-arrow animation.
+- `ui/home`, `ui/explore`, `ui/library`: the three tabs and the lists behind them.
+- `ui/show`, `ui/episode`, `ui/player`, `ui/search`, `ui/settings`: the screens above the tabs.
+- `ui/components/`, `ui/theme/`: shared rows, cards, bars and the theme.
 
 ## Tests
 
@@ -136,8 +128,9 @@ No storage permission is needed: downloads go in the app's own external files fo
 ./gradlew :app:testDebugUnitTest
 ```
 
-Unit tests cover RSS parsing, directory JSON parsing, duration/date parsing, HTML cleanup,
-formatting and cache merging.
+Unit tests cover feed and directory parsing, links, dates, durations, formatting, and saving and
+changing the library. GitHub Actions runs them and builds both variants on every push; the debug
+APK is attached to each run.
 
 ## Credits and license
 

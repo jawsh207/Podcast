@@ -1,5 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Backups carry the library and settings. Downloaded audio stays out: a few episodes would
+     exceed Android's 25 MB limit and stop the whole backup. The list of downloads stays out too,
+     since it would point at files the new phone doesn't have. -->
 <data-extraction-rules>
-    <cloud-backup />
-    <device-transfer />
+    <cloud-backup>
+        <include domain="file" path="library/" />
+        <include domain="file" path="datastore/" />
+        <exclude domain="file" path="library/downloads.json" />
+        <exclude domain="file" path="library/explore.json" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="file" path="library/" />
+        <include domain="file" path="datastore/" />
+        <exclude domain="file" path="library/downloads.json" />
+        <exclude domain="file" path="library/explore.json" />
+    </device-transfer>
 </data-extraction-rules>

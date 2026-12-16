@@ -1,0 +1,84 @@
+name: Build
+
+# Runs the unit tests and builds both variants on every push and pull request. The debug APK is
+# attached to the run, so a change can be tried on a phone without building it locally.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Accept Android SDK licences
+        run: yes | "$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | head -1)" --licenses > /dev/null || true
+      - name: Unit tests
+        run: ./gradlew :app:testDebugUnitTest 2>&1 | tee -a "$RUNNER_TEMP/gradle.log"
+      - name: Debug APK
+        run: ./gradlew :app:assembleDebug 2>&1 | tee -a "$RUNNER_TEMP/gradle.log"
+      # Catches anything the shrinker breaks. Signed with a throwaway key and not published.
+      - name: Release build
+        run: ./gradlew :app:assembleRelease 2>&1 | tee -a "$RUNNER_TEMP/gradle.log"
+      # Puts the reason on the run's page, instead of only deep in the log.
+      - name: Explain a failure
+        if: failure()
+        run: |
+          reason=$(grep -E -A3 '^e: |FAILED$|What went wrong|AAPT: error|error:' "$RUNNER_TEMP/gradle.log" | head -40)
+          reason=${reason//'%'/'%25'}; reason=${reason//$'\n'/'%0A'}
+          echo "::error title=Why the build failed::${reason:-No error was found in the log.}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: podcast-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-for-walkthrough
+          path: app/build/outputs/apk/release/*.apk
+          retention-days: 3
+
+  # Installs the shrunk build on an emulator and uses it: tabs, a feed, playback, resuming.
+  walkthrough:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-for-walkthrough
+          path: apk
+      - name: Enable hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: default
+          profile: pixel_6
+          disable-animations: true
+          script: python3 scripts/walkthrough.py "$(ls apk/*.apk | head -1)" "$RUNNER_TEMP/screenshots"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/screenshots
