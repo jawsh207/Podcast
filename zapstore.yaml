@@ -1,0 +1,28 @@
+# The Zapstore listing (zapstore.dev). New versions come from this repository's GitHub releases:
+# Zapstore reads each release's notes and its signed APK. The icon and name come from the APK.
+repository: https://github.com/jawsh207/Podcast
+release_filter: '^v[0-9]+\.[0-9]+\.[0-9]+$'
+match: '^podcast-[0-9]+\.[0-9]+\.[0-9]+\.apk$'
+
+summary: An open-source podcast player with no account, no ads and no tracking
+description: |
+  Podcast finds and plays podcasts on Android 16 and up, with nothing to sign up for. Shows come from
+  the open Podcast Index, and episodes straight from each show's own feed.
+
+  - Home carries on where you stopped and shows new episodes from the shows you follow.
+  - Explore has well-known shows and 16 topics.
+  - Search by name, or paste any RSS feed link.
+  - Bring your subscriptions over from another app with an OPML file.
+  - Background play with a queue, a sleep timer, speed control and notification buttons.
+  - Downloads for offline listening.
+  - In your wallpaper's colours, light or dark.
+license: Apache-2.0
+website: https://github.com/jawsh207/Podcast
+tags: [podcast, audio, player, rss, no-google]
+images:
+  - ./fastlane/metadata/android/en-US/images/phoneScreenshots/1.png
+  - ./fastlane/metadata/android/en-US/images/phoneScreenshots/2.png
+  - ./fastlane/metadata/android/en-US/images/phoneScreenshots/3.png
+  - ./fastlane/metadata/android/en-US/images/phoneScreenshots/4.png
+  - ./fastlane/metadata/android/en-US/images/phoneScreenshots/5.png
+  - ./fastlane/metadata/android/en-US/images/phoneScreenshots/6.png
