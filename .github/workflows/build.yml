@@ -8,7 +8,7 @@ name: Build
 # key, tagged and published. See "Releases" in the README.
 on:
   push:
-    branches-ignore: [charts]
+    branches-ignore: [charts, screenshots]
   pull_request:
   workflow_dispatch:
     inputs:
