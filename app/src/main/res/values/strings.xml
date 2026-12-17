@@ -181,8 +181,6 @@
         <item quantity="one">%d new episode</item>
         <item quantity="other">%d new episodes</item>
     </plurals>
-    <string name="settings_widget">Add home-screen widget</string>
-    <string name="settings_widget_body">What\'s playing, with play and skip buttons</string>
     <string name="widget_name">Player</string>
     <string name="widget_description">What\'s playing, with play and skip buttons.</string>
     <string name="widget_nothing">Nothing playing</string>

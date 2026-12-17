@@ -21,7 +21,6 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.SettingsBackupRestore
-import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
@@ -61,7 +60,6 @@ import app.listen.podcast.ui.components.ListRow
 import app.listen.podcast.ui.components.SEGMENT_GAP
 import app.listen.podcast.ui.components.SectionHeader
 import app.listen.podcast.ui.components.segmentShape
-import app.listen.podcast.widget.PlayerWidget
 import kotlin.math.abs
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.map
@@ -110,7 +108,6 @@ fun SettingsScreen(
             ).versionName
         }.getOrNull().orEmpty().ifBlank { "0.1.1" }
     }
-    val canAddWidget = remember(context) { PlayerWidget.canBeAdded(context) }
     val themeOptions = listOf(
         Option(ThemeMode.System.ordinal, stringResource(R.string.theme_system)),
         Option(ThemeMode.Light.ordinal, stringResource(R.string.theme_light)),
@@ -155,23 +152,11 @@ fun SettingsScreen(
                 ListRow(
                     Icons.Outlined.Palette,
                     stringResource(R.string.settings_theme),
-                    segmentShape(0, if (canAddWidget) 2 else 1),
+                    segmentShape(0, 1),
                     row,
                     summary = themeOptions.firstOrNull { it.value == settings.theme.ordinal }?.text.orEmpty(),
                     onClick = { dialog = Dialog.Theme },
                 )
-            }
-            if (canAddWidget) {
-                item(key = "widget") {
-                    ListRow(
-                        Icons.Outlined.Widgets,
-                        stringResource(R.string.settings_widget),
-                        segmentShape(1, 2),
-                        row,
-                        summary = stringResource(R.string.settings_widget_body),
-                        onClick = { PlayerWidget.askToAdd(context) },
-                    )
-                }
             }
 
             item(key = "playback") { SectionHeader(stringResource(R.string.settings_playback)) }

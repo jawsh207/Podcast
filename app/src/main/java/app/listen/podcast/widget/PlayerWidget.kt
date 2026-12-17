@@ -114,15 +114,6 @@ class PlayerWidget : AppWidgetProvider() {
         private var current: Content? = null
         private var drawing: Job? = null
 
-        /** Whether the home screen can place a widget when an app asks. */
-        fun canBeAdded(context: Context): Boolean = AppWidgetManager.getInstance(context).isRequestPinAppWidgetSupported
-
-        /** Asks the home screen to place the widget. It shows its own question first. */
-        fun askToAdd(context: Context) {
-            val widget = ComponentName(context, PlayerWidget::class.java)
-            AppWidgetManager.getInstance(context).requestPinAppWidget(widget, null, null)
-        }
-
         /** Shows [content], or that nothing is loaded. Called on the main thread as playback changes. */
         fun show(context: Context, content: Content?) {
             if (content == current) return

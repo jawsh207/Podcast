@@ -112,7 +112,7 @@ jobs:
           target: default
           profile: pixel_6
           disable-animations: true
-          script: python3 scripts/walkthrough.py "$(ls apk/*.apk | head -1)" "$RUNNER_TEMP/screenshots"
+          script: python3 scripts/walkthrough.py "$(ls apk/*.apk | head -1)" "$RUNNER_TEMP/screenshots" widget notification
       - uses: actions/upload-artifact@v7
         if: always()
         with:

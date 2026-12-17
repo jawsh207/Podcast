@@ -623,23 +623,41 @@ def export_list():
     check("Test Show" in saved and "other.xml?a=1&amp;b=2" in saved, "the file has the shows: %s" % saved[:400])
 
 
-def widget():
-    """Adds the widget from Settings and plays from it."""
-    home()
-    tap("Settings")
-    for _ in range(3):  # It opens where it was left.
-        shell("input swipe 540 900 540 1900 200")
-        time.sleep(1)
-    if not find("Add home-screen widget"):
-        note("widget: this home screen can't be asked to add one")
-        return
-    tap("Add home-screen widget")
-    time.sleep(3)
-    shot("widget-question")
-    note("question: " + " | ".join(words()[:20]))
-    tap_any("Add to home screen", "Add to Home screen", "ADD TO HOME SCREEN", "Add automatically", "ADD AUTOMATICALLY")
+def add_widget():
+    """Adds the widget the usual way: hold the home screen, then pick it from the launcher's list."""
     shell("input keyevent KEYCODE_HOME")
-    time.sleep(5)
+    time.sleep(3)
+    shell("input swipe 540 900 540 900 1500")
+    time.sleep(2)
+    tap_any("Widgets")
+    time.sleep(3)
+    for _ in range(8):  # The list is in alphabetical order.
+        if find("Podcast"):
+            break
+        shell("input swipe 540 1900 540 1300 400")
+        time.sleep(1)
+    tap("Podcast")
+    time.sleep(2)
+    shot("widget-list")
+    note("widget list: " + " | ".join(words()[:40]))
+    spot = find("Your episode")
+    if not check(bool(spot), "the launcher lists the widget with its preview"):
+        return
+    shell("input tap %d %d" % spot)
+    time.sleep(2)
+    add = find("Add")
+    if add:
+        shell("input tap %d %d" % add)
+    else:
+        shell("input draganddrop %d %d 540 900 3000" % spot)
+    time.sleep(4)
+    shell("input keyevent KEYCODE_HOME")
+    time.sleep(3)
+
+
+def widget():
+    """Adds the widget from the launcher and plays from it."""
+    add_widget()
     note("home screen: " + " | ".join(words()[:20]))
     check(bool(find("Skip back")), "the widget shows what's loaded")
     shot("widget-paused")
