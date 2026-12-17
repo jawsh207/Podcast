@@ -143,17 +143,21 @@ def tap_any(*texts):
     return check(False, "tap one of " + ", ".join(texts))
 
 
-def scroll_to(text, swipes=10):
-    """Scrolls down until [text] is on screen, clear of the title bar and Android's own buttons."""
+def scroll_to(text, swipes=14):
+    """Scrolls until [text] is on screen, clear of the title bar and Android's own buttons."""
     if not find(text):
         for _ in range(4):  # Settings opens where it was left, which can be further down.
             shell("input swipe 540 900 540 1900 200")
             time.sleep(1)
     for _ in range(swipes):
         spot = find(text)
-        if spot and 400 < spot[1] < 2000:
+        if spot and 500 < spot[1] < 2000:
             return True
-        shell("input swipe 540 1500 540 900 400")
+        # Slow swipes, so the list stops where the finger does.
+        if spot and spot[1] <= 500:
+            shell("input swipe 540 1000 540 1500 1000")
+        else:
+            shell("input swipe 540 1500 540 900 1000")
         time.sleep(1)
     return bool(find(text))
 
@@ -521,7 +525,7 @@ def queue():
     time.sleep(2)
     tap("Add RSS feed")
     check(wait_for("Part 200", 30), "the long show opens")
-    shell("input swipe 540 1700 540 900 300")
+    shell("input swipe 540 1600 540 900 1500")
     time.sleep(2)
     for number in (200, 199, 198, 197):
         tap_in_row("Part %d" % number, "More options")
