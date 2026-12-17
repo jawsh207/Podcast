@@ -638,14 +638,17 @@ def add_widget():
         time.sleep(1)
     tap("Podcast")
     time.sleep(2)
+    shell("input swipe 540 1900 540 1200 500")  # Its preview opens below the edge of the list.
+    time.sleep(2)
     shot("widget-list")
     note("widget list: " + " | ".join(words()[:40]))
-    spot = find("Your episode")
-    if not check(bool(spot), "the launcher lists the widget with its preview"):
+    spot = find("Player widget,", exact=False)
+    if not check(bool(spot), "the launcher lists the widget"):
         return
     shell("input tap %d %d" % spot)
     time.sleep(2)
-    add = find("Add")
+    note("after a tap: " + " | ".join(words()[:40]))
+    add = find("Add") or find("ADD")
     if add:
         shell("input tap %d %d" % add)
     else:
