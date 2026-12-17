@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -70,6 +71,7 @@ fun MediaRow(
     modifier: Modifier = Modifier,
     titleColor: Color = Color.Unspecified,
     titleLines: Int = 1,
+    subtitleIcon: (@Composable () -> Unit)? = null,
     below: (@Composable () -> Unit)? = null,
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
@@ -89,13 +91,16 @@ fun MediaRow(
                 overflow = TextOverflow.Ellipsis,
             )
             if (subtitle.isNotBlank()) {
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    subtitleIcon?.invoke()
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             below?.invoke()
         }
@@ -174,12 +179,14 @@ private fun EpisodeRowContent(
     showName: Boolean,
 ) {
     val failed = download?.state == DownloadState.Failed
+    val saved = download?.state == DownloadState.Completed
+    // The show's name comes last: it can be long, and the artwork says it too.
     val details = listOf(
         if (played) stringResource(R.string.played) else "",
-        downloadLabel(download),
-        if (showName) episode.podcastTitle else "",
+        if (saved) "" else downloadLabel(download),
         formatDate(episode.publishedAt),
         formatDuration(episode.durationMs),
+        if (showName) episode.podcastTitle else "",
     ).filter { it.isNotBlank() }.joinToString(" · ")
     MediaRow(
         title = episode.title,
@@ -192,6 +199,16 @@ private fun EpisodeRowContent(
         },
         onClick = { onOpen(Screen.Episode(episode.id)) },
         artwork = { PodcastArtwork(episode.displayArtworkUrl, Modifier.size(56.dp)) },
+        subtitleIcon = if (!saved) null else {
+            {
+                Icon(
+                    Icons.Rounded.DownloadDone,
+                    stringResource(R.string.downloaded),
+                    Modifier.padding(end = 4.dp).size(16.dp),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
+        },
         below = {
             if (failed) {
                 Text(

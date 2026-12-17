@@ -1,6 +1,7 @@
 package app.listen.podcast
 
 import app.listen.podcast.data.DownloadRecord
+import app.listen.podcast.data.Chapter
 import app.listen.podcast.data.Episode
 import app.listen.podcast.data.FeedStamp
 import app.listen.podcast.data.LibraryFiles
@@ -8,9 +9,11 @@ import app.listen.podcast.data.MAX_PROGRESS
 import app.listen.podcast.data.MAX_UNFOLLOWED_SHOWS
 import app.listen.podcast.data.Podcast
 import app.listen.podcast.data.StoredState
+import app.listen.podcast.data.arrivedSince
 import app.listen.podcast.data.continueListening
 import app.listen.podcast.data.findEpisode
 import app.listen.podcast.data.newEpisodes
+import app.listen.podcast.data.queueToRestore
 import app.listen.podcast.data.subscribed
 import app.listen.podcast.data.unsubscribed
 import app.listen.podcast.data.withFeed
@@ -172,5 +175,58 @@ class LibraryTest {
     fun searchesAreKeptOnceLatestFirst() {
         val state = StoredState().withSearch("news").withSearch("tech").withSearch(" News ").withSearch("  ")
         assertEquals(listOf("News", "tech"), state.searches)
+    }
+
+    @Test
+    fun theQueueComesBackWithChapters() {
+        val directory = folder.newFolder()
+        val queue = listOf(
+            episode("q1").copy(chapters = listOf(Chapter(0, "Intro"), Chapter(5_000, "Main"))),
+            episode("q2").copy(chaptersUrl = "https://e.com/q2.json"),
+        )
+        LibraryFiles(directory).write(StoredState(), StoredState(queue = queue))
+        val read = LibraryFiles(directory).read()
+        assertEquals(queue, read.queue)
+        assertEquals("q2", read.findEpisode("q2")?.id)
+    }
+
+    @Test
+    fun aFinishedEpisodeIsNotRestored() {
+        val state = StoredState(queue = listOf(episode("q1"), episode("q2")))
+        assertEquals(listOf("q1", "q2"), state.queueToRestore().map { it.id })
+        assertEquals(listOf("q2"), state.copy(playedIds = setOf("q1")).queueToRestore().map { it.id })
+        // One further on was queued on purpose, played or not.
+        assertEquals(listOf("q1", "q2"), state.copy(playedIds = setOf("q2")).queueToRestore().map { it.id })
+        assertTrue(StoredState().queueToRestore().isEmpty())
+    }
+
+    @Test
+    fun onlyEpisodesNewerThanTheKnownOnesCountAsArrived() {
+        val before = StoredState(
+            subscriptions = listOf(show("a"), show("b"), show("c")),
+            episodesByPodcast = mapOf(
+                "a" to listOf(episode("a2", at = 20L), episode("a1", at = 10L)), "c" to listOf(episode("c1", "c", at = 5L)),
+            ),
+        )
+        val after = before.copy(
+            episodesByPodcast = mapOf(
+                "a" to listOf(episode("a3", at = 30L), episode("a2", at = 20L), episode("old", at = 2L)),
+                "b" to listOf(episode("b1", "b", at = 99L)),
+                "c" to listOf(episode("c2", "c", at = 40L), episode("c1", "c", at = 5L)),
+            ),
+        )
+        assertEquals(listOf("c2", "a3"), after.arrivedSince(before).map { it.id })
+        assertTrue(after.arrivedSince(after).isEmpty())
+    }
+
+    @Test
+    fun feedsAreReadAgainAfterAnUpdateThatKeepsMore() {
+        val directory = folder.newFolder()
+        LibraryFiles(directory).write(StoredState(), full())
+        val library = File(directory, "library.json")
+        library.writeText(library.readText().replace(Regex("\"feedReader\":\\d+,?"), "").replace(",}", "}"))
+        val read = LibraryFiles(directory).read()
+        assertTrue(read.feedStamps.isEmpty())
+        assertEquals(full().subscriptions, read.subscriptions)
     }
 }

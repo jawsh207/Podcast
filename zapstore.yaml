@@ -12,9 +12,11 @@ description: |
   - Home carries on where you stopped and shows new episodes from the shows you follow.
   - Explore has well-known shows and 16 topics.
   - Search by name, or paste any RSS feed link.
-  - Bring your subscriptions over from another app with an OPML file.
-  - Background play with a queue, a sleep timer, speed control and notification buttons.
-  - Downloads for offline listening.
+  - Bring your subscriptions over from another app with an OPML file, and take them out again.
+  - Background play with a queue you can reorder, chapters, a sleep timer and speed control.
+  - A home-screen widget and, if you like, new-episode notifications.
+  - Downloads for offline listening, by themselves if you like.
+  - Opens podcast links, and backs everything up to one file.
   - In your wallpaper's colours, light or dark.
 license: Apache-2.0
 website: https://github.com/jawsh207/Podcast

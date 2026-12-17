@@ -30,7 +30,13 @@ class LibraryFiles(private val directory: File) {
             subscriptions = library.podcasts("subscriptions"),
             podcastCache = library.podcasts("shows").associateBy { it.id },
             searches = library?.optJSONArray("searches")?.let { decodeStringSet(it.toString()).toList() }.orEmpty(),
-            feedStamps = decodeStamps(library?.optJSONObject("stamps")),
+            autoDownload = decodeStringSet(library?.optJSONArray("autoDownload")?.toString()),
+            // Without the stamps every feed is read once more, for what older versions didn't keep.
+            feedStamps = if (library?.optInt("feedReader") == FEED_READER) {
+                decodeStamps(library.optJSONObject("stamps"))
+            } else {
+                emptyMap()
+            },
             episodesByPodcast = byShow,
             discoverByTopic = decodeDiscover(read(File(directory, DISCOVER)) { JSONObject(it).toString() }),
             playedIds = decodeStringSet(progress?.optJSONArray("played")?.toString()),
@@ -39,6 +45,7 @@ class LibraryFiles(private val directory: File) {
             downloads = read(File(directory, DOWNLOADS)) { JSONArray(it).objectList() }.orEmpty()
                 .mapNotNull(::downloadFromJson),
             recent = read(File(directory, RECENT)) { parseEpisodes(it) }.orEmpty(),
+            queue = read(File(directory, QUEUE)) { parseEpisodes(it) }.orEmpty(),
         )
     }
 
@@ -60,6 +67,7 @@ class LibraryFiles(private val directory: File) {
             replace(File(directory, PROGRESS), progress.toString())
         }
         if (after.recent != before.recent) replace(File(directory, RECENT), encodeEpisodes(after.recent))
+        if (after.queue != before.queue) replace(File(directory, QUEUE), encodeEpisodes(after.queue))
         if (after.discoverByTopic != before.discoverByTopic) {
             replace(File(directory, DISCOVER), encodeDiscover(after.discoverByTopic))
         }
@@ -68,13 +76,16 @@ class LibraryFiles(private val directory: File) {
         }
         // Last, because this file marks the library as complete.
         if (!exists() || after.subscriptions != before.subscriptions || after.podcastCache != before.podcastCache ||
-            after.searches != before.searches || after.feedStamps != before.feedStamps
+            after.searches != before.searches || after.feedStamps != before.feedStamps ||
+            after.autoDownload != before.autoDownload
         ) {
             val library = JSONObject()
                 .put("subscriptions", JSONArray(encodePodcasts(after.subscriptions)))
                 .put("shows", JSONArray(encodePodcasts(after.podcastCache.values.toList())))
                 .put("searches", JSONArray().apply { after.searches.forEach { put(it) } })
+                .put("autoDownload", JSONArray(encodeStringSet(after.autoDownload)))
                 .put("stamps", encodeStamps(after.feedStamps))
+                .put("feedReader", FEED_READER)
             replace(File(directory, LIBRARY), library.toString())
         }
     }
@@ -114,7 +125,11 @@ class LibraryFiles(private val directory: File) {
         const val LIBRARY = "library.json"
         const val PROGRESS = "progress.json"
         const val RECENT = "recent.json"
+        const val QUEUE = "queue.json"
         const val DISCOVER = "explore.json"
         const val DOWNLOADS = "downloads.json"
+
+        /** Raised when the app starts to keep more of what feeds say. */
+        const val FEED_READER = 2
     }
 }

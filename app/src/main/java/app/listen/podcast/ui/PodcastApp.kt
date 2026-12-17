@@ -42,8 +42,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ShortNavigationBarItem
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -67,6 +69,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.listen.podcast.OpenEpisode
+import app.listen.podcast.OpenLink
 import app.listen.podcast.R
 import app.listen.podcast.ui.components.BottomBar
 import app.listen.podcast.ui.components.LocalMiniArtwork
@@ -74,7 +78,11 @@ import app.listen.podcast.ui.components.LocalTabTaps
 import app.listen.podcast.ui.components.MiniArtworkAnchor
 import app.listen.podcast.ui.components.MiniPlayer
 import app.listen.podcast.ui.components.SearchPill
-import app.listen.podcast.ui.components.rememberOpmlPicker
+import app.listen.podcast.ui.components.RestoreDialog
+import app.listen.podcast.ui.components.rememberBackupSaver
+import app.listen.podcast.ui.components.rememberNotificationSwitch
+import app.listen.podcast.ui.components.rememberFilePicker
+import app.listen.podcast.ui.components.rememberOpmlSaver
 import app.listen.podcast.ui.episode.EpisodeScreen
 import app.listen.podcast.ui.explore.ExploreTab
 import app.listen.podcast.ui.explore.TopicScreen
@@ -104,7 +112,12 @@ enum class Tab(@param:StringRes val label: Int, val icon: ImageVector, val selec
  * the current screen a small receding scale.
  */
 @Composable
-fun PodcastApp(viewModel: PodcastViewModel, openPlayerRequest: Int = 0) {
+fun PodcastApp(
+    viewModel: PodcastViewModel,
+    openPlayerRequest: Int = 0,
+    openEpisode: OpenEpisode? = null,
+    openLink: OpenLink? = null,
+) {
     val context = LocalContext.current
     val stack = rememberBackStack()
     val saved = rememberSaveableStateHolder()
@@ -122,6 +135,10 @@ fun PodcastApp(viewModel: PodcastViewModel, openPlayerRequest: Int = 0) {
     val open: (Screen) -> Unit = { screen -> if (stack.last() != screen) stack.add(screen) }
     // A tap on the playback notification opens Now playing.
     LaunchedEffect(openPlayerRequest) { if (openPlayerRequest > 0) showPlayer() }
+    // A tap on a new-episode notification opens the episode.
+    LaunchedEffect(openEpisode) { openEpisode?.let { open(Screen.Episode(it.id)) } }
+    // A podcast link from another app opens its show, once the feed has been read.
+    LaunchedEffect(openLink) { openLink?.let { viewModel.openLink(it.text) } }
     val back: () -> Unit = {
         if (stack.size > 1) {
             saved.removeState(stackKey(stack.lastIndex, stack.last()))
@@ -157,26 +174,42 @@ fun PodcastApp(viewModel: PodcastViewModel, openPlayerRequest: Int = 0) {
         viewModel.events.collect { event ->
             when (event) {
                 // A pasted RSS link can open a show after the feed is read.
-                is AppEvent.OpenShow -> open(Screen.Show(event.id))
+                is AppEvent.OpenShow -> {
+                    snackbar.currentSnackbarData?.dismiss()
+                    open(Screen.Show(event.id))
+                }
                 is AppEvent.Message -> launch {
                     snackbar.currentSnackbarData?.dismiss()
                     snackbar.showSnackbar(context.getString(event.text))
                 }
-                is AppEvent.Imported -> launch {
+                is AppEvent.Problem -> launch {
                     snackbar.currentSnackbarData?.dismiss()
-                    snackbar.showSnackbar(
-                        if (event.added == 0) {
-                            context.getString(R.string.import_nothing_new)
-                        } else {
-                            context.resources.getQuantityString(R.plurals.import_added, event.added, event.added)
-                        },
+                    snackbar.showSnackbar(event.text)
+                }
+                is AppEvent.Count -> launch {
+                    snackbar.currentSnackbarData?.dismiss()
+                    snackbar.showSnackbar(context.resources.getQuantityString(event.text, event.count, event.count))
+                }
+                is AppEvent.Unfollowed -> launch {
+                    snackbar.currentSnackbarData?.dismiss()
+                    val answer = snackbar.showSnackbar(
+                        context.getString(R.string.unfollowed, event.show.title),
+                        actionLabel = context.getString(R.string.undo),
+                        duration = SnackbarDuration.Long,
                     )
+                    if (answer == SnackbarResult.ActionPerformed) viewModel.followAgain(event.show)
                 }
             }
         }
     }
 
-    val importFile = rememberOpmlPicker(viewModel::importSubscriptions)
+    val importFile = rememberFilePicker(viewModel::importSubscriptions)
+    val exportFile = rememberOpmlSaver(viewModel::exportSubscriptions)
+    val saveBackup = rememberBackupSaver(viewModel::backUp)
+    val pickBackup = rememberFilePicker(viewModel::openBackup)
+    val openedBackup by viewModel.backup.collectAsStateWithLifecycle()
+    openedBackup?.let { RestoreDialog(it, viewModel::restoreBackup, viewModel::closeBackup) }
+    val setNotify = rememberNotificationSwitch(viewModel::setNotify, viewModel::notificationsRefused)
 
     val miniPlayer: @Composable () -> Unit = { MiniPlayer(viewModel, onOpen = showPlayer) }
 
@@ -206,7 +239,13 @@ fun PodcastApp(viewModel: PodcastViewModel, openPlayerRequest: Int = 0) {
                 onWifiOnly = viewModel::setWifiOnly,
                 onRefreshOnOpen = viewModel::setRefreshOnOpen,
                 onBackgroundRefresh = viewModel::setBackgroundRefresh,
+                onNotify = setNotify,
                 onImport = importFile,
+                onExport = { if (stored.subscriptions.isEmpty()) viewModel.nothingToExport() else exportFile() },
+                onAutoDownloadAll = viewModel::setAutoDownloadAll,
+                onDeleteFinished = viewModel::setDeleteFinished,
+                onBackUp = saveBackup,
+                onRestore = pickBackup,
                 onBack = back,
                 onLicenses = { open(Screen.Licenses) },
             )

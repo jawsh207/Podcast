@@ -11,10 +11,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoDelete
+import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Balance
+import androidx.compose.material.icons.outlined.DownloadForOffline
 import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.SaveAlt
+import androidx.compose.material.icons.outlined.SettingsBackupRestore
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
@@ -82,7 +88,13 @@ fun SettingsScreen(
     onWifiOnly: (Boolean) -> Unit,
     onRefreshOnOpen: (Boolean) -> Unit,
     onBackgroundRefresh: (BackgroundRefresh) -> Unit,
+    onNotify: (Boolean) -> Unit,
     onImport: () -> Unit,
+    onExport: () -> Unit,
+    onAutoDownloadAll: (Boolean) -> Unit,
+    onDeleteFinished: (Boolean) -> Unit,
+    onBackUp: () -> Unit,
+    onRestore: () -> Unit,
     onBack: () -> Unit,
     onLicenses: () -> Unit,
 ) {
@@ -186,7 +198,7 @@ fun SettingsScreen(
                     title = stringResource(R.string.settings_refresh_on_open),
                     summary = stringResource(R.string.settings_refresh_on_open_body),
                     checked = settings.refreshOnOpen,
-                    shape = segmentShape(0, 2),
+                    shape = segmentShape(0, 3),
                     modifier = row,
                     onChange = onRefreshOnOpen,
                 )
@@ -195,12 +207,23 @@ fun SettingsScreen(
                 ListRow(
                     Icons.Rounded.Schedule,
                     stringResource(R.string.settings_background_updates),
-                    segmentShape(1, 2),
+                    segmentShape(1, 3),
                     row,
                     summary = backgroundOptions.firstOrNull {
                         it.value == settings.backgroundRefresh.ordinal
                     }?.text.orEmpty(),
                     onClick = { dialog = Dialog.Background },
+                )
+            }
+            item(key = "notify") {
+                SwitchRow(
+                    icon = Icons.Outlined.Notifications,
+                    title = stringResource(R.string.settings_notify),
+                    summary = stringResource(R.string.settings_notify_body),
+                    checked = settings.notifyNewEpisodes && settings.backgroundRefresh != BackgroundRefresh.Off,
+                    shape = segmentShape(2, 3),
+                    modifier = row,
+                    onChange = onNotify,
                 )
             }
 
@@ -211,9 +234,31 @@ fun SettingsScreen(
                     title = stringResource(R.string.settings_wifi_only),
                     summary = stringResource(R.string.settings_wifi_only_body),
                     checked = settings.wifiOnlyDownloads,
-                    shape = segmentShape(0, 1),
+                    shape = segmentShape(0, 3),
                     modifier = row,
                     onChange = onWifiOnly,
+                )
+            }
+            item(key = "auto-download") {
+                SwitchRow(
+                    icon = Icons.Outlined.DownloadForOffline,
+                    title = stringResource(R.string.settings_auto_download),
+                    summary = stringResource(R.string.settings_auto_download_body),
+                    checked = settings.autoDownloadAll,
+                    shape = segmentShape(1, 3),
+                    modifier = row,
+                    onChange = onAutoDownloadAll,
+                )
+            }
+            item(key = "delete-finished") {
+                SwitchRow(
+                    icon = Icons.Outlined.AutoDelete,
+                    title = stringResource(R.string.settings_delete_finished),
+                    summary = stringResource(R.string.settings_delete_finished_body),
+                    checked = settings.deleteFinished,
+                    shape = segmentShape(2, 3),
+                    modifier = row,
+                    onChange = onDeleteFinished,
                 )
             }
 
@@ -222,10 +267,40 @@ fun SettingsScreen(
                 ListRow(
                     Icons.Outlined.FileOpen,
                     stringResource(R.string.settings_import),
-                    segmentShape(0, 1),
+                    segmentShape(0, 4),
                     row,
                     summary = stringResource(R.string.settings_import_body),
                     onClick = onImport,
+                )
+            }
+            item(key = "export") {
+                ListRow(
+                    Icons.Outlined.SaveAlt,
+                    stringResource(R.string.settings_export),
+                    segmentShape(1, 4),
+                    row,
+                    summary = stringResource(R.string.settings_export_body),
+                    onClick = onExport,
+                )
+            }
+            item(key = "back-up") {
+                ListRow(
+                    Icons.Outlined.Backup,
+                    stringResource(R.string.settings_backup),
+                    segmentShape(2, 4),
+                    row,
+                    summary = stringResource(R.string.settings_backup_body),
+                    onClick = onBackUp,
+                )
+            }
+            item(key = "restore") {
+                ListRow(
+                    Icons.Outlined.SettingsBackupRestore,
+                    stringResource(R.string.settings_restore),
+                    segmentShape(3, 4),
+                    row,
+                    summary = stringResource(R.string.settings_restore_body),
+                    onClick = onRestore,
                 )
             }
 

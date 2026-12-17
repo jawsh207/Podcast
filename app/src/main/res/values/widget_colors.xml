@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The widget's colours come from the wallpaper, as in the app. -->
+<resources>
+    <color name="widget_background">@android:color/system_surface_bright_light</color>
+    <color name="widget_artwork">@android:color/system_primary_container_light</color>
+    <color name="widget_text">@android:color/system_on_surface_light</color>
+    <color name="widget_text_quiet">@android:color/system_on_surface_variant_light</color>
+    <color name="widget_accent">@android:color/system_primary_light</color>
+    <color name="widget_on_accent">@android:color/system_on_primary_light</color>
+    <color name="widget_ripple">@android:color/system_outline_variant_light</color>
+</resources>

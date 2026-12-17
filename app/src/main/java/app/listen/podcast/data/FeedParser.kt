@@ -22,7 +22,12 @@ import org.xml.sax.helpers.DefaultHandler
  */
 object FeedParser {
     private const val MAX_DESCRIPTION = 4_000
-    private const val MAX_EPISODES = 150
+
+    /** How many episodes are read unless more are asked for. */
+    const val USUAL_EPISODES = 150
+
+    /** Enough for any show, and still a limit. */
+    const val ALL_EPISODES = 10_000
 
     /** Longest raw text kept for one element, before its HTML is cleaned up. */
     private const val MAX_RAW_TEXT = 60_000
@@ -47,14 +52,15 @@ object FeedParser {
         "BST" to 1, "CET" to 1, "CEST" to 2, "EET" to 2, "EEST" to 3, "JST" to 9, "AEST" to 10, "AEDT" to 11,
     )
 
-    fun parse(xml: ByteArray, podcast: Podcast): FeedResult? = parse(ByteArrayInputStream(xml), podcast)
+    fun parse(xml: ByteArray, podcast: Podcast, limit: Int = USUAL_EPISODES): FeedResult? =
+        parse(ByteArrayInputStream(xml), podcast, limit)
 
     /**
-     * Reads [xml] as [podcast]'s feed, or returns null when it isn't a feed. When the feed breaks
+     * Reads the newest [limit] episodes of [podcast]'s feed, or returns null when it isn't a feed. When the feed breaks
      * off or turns invalid part way, the episodes read up to there are returned as partial.
      */
-    fun parse(xml: InputStream, podcast: Podcast): FeedResult? {
-        val handler = FeedHandler()
+    fun parse(xml: InputStream, podcast: Podcast, limit: Int = USUAL_EPISODES): FeedResult? {
+        val handler = FeedHandler(limit)
         val complete = try {
             newParser().parse(InputSource(skipLeadingSpace(xml)), handler)
             true
@@ -76,7 +82,7 @@ object FeedParser {
             artworkUrl = handler.channelArtwork.orEmpty().ifBlank { podcast.artworkUrl },
             category = handler.category?.let(::cleanInline).orEmpty().ifBlank { podcast.category },
         )
-        val episodes = newest(handler.items.values).map { it.toEpisode(show) }
+        val episodes = newest(handler.items.values, limit).map { it.toEpisode(show) }
         return FeedResult(podcast = show, episodes = episodes, partial = !complete)
     }
 
@@ -103,8 +109,8 @@ object FeedParser {
     }
 
     /** The newest items first; items without a date follow, in the feed's own order. */
-    private fun newest(items: Collection<FeedItem>): List<FeedItem> =
-        items.sortedByDescending { it.publishedAt }.take(MAX_EPISODES)
+    private fun newest(items: Collection<FeedItem>, limit: Int): List<FeedItem> =
+        items.sortedByDescending { it.publishedAt }.take(limit)
 
     /** One episode as read from the feed, before the show's own details are known. */
     private class FeedItem(
@@ -115,6 +121,8 @@ object FeedParser {
         val durationMs: Long,
         val audioUrl: String,
         val artworkUrl: String,
+        val chaptersUrl: String,
+        val chapters: List<Chapter>,
     ) {
         fun toEpisode(show: Podcast) = Episode(
             id = show.id + ":" + sha256(identity).take(32),
@@ -127,11 +135,13 @@ object FeedParser {
             durationMs = durationMs,
             audioUrl = audioUrl,
             artworkUrl = artworkUrl.ifBlank { show.artworkUrl },
+            chaptersUrl = chaptersUrl,
+            chapters = chapters,
         )
     }
 
     /** Collects the channel's details and its playable items as the parser walks the feed. */
-    private class FeedHandler : DefaultHandler() {
+    private class FeedHandler(private val limit: Int) : DefaultHandler() {
         val items = LinkedHashMap<String, FeedItem>()
         var foundChannel = false
         var category: String? = null
@@ -149,6 +159,8 @@ object FeedParser {
         private var itemImage: String? = null
         private var itemAudio: String? = null
         private var itemAudioFallback: String? = null
+        private var itemChaptersUrl: String? = null
+        private var itemChapters = ArrayList<Chapter>()
 
         /** The direct child of the channel or item whose text is being collected. */
         private var field: String? = null
@@ -170,6 +182,8 @@ object FeedParser {
                     itemImage = null
                     itemAudio = null
                     itemAudioFallback = null
+                    itemChaptersUrl = null
+                    itemChapters = ArrayList()
                     field = null
                 }
 
@@ -185,12 +199,24 @@ object FeedParser {
 
         private fun startInItem(name: String, attributes: Attributes) {
             readAudio(name, attributes)
+            readChapters(name, attributes)
             if (depth != itemDepth + 1) return
             if (name == "image" || name == "thumbnail") {
                 val link = attributes.getValue("href") ?: attributes.getValue("url")
                 if (itemImage == null) itemImage = link?.let(::cleanMediaUrl)
             }
             startField(name)
+        }
+
+        /** Chapters come as a link to a file, or as a list in the feed. */
+        private fun readChapters(name: String, attributes: Attributes) {
+            if (name == "chapters" && itemChaptersUrl == null) {
+                itemChaptersUrl = attributes.getValue("url")?.let(::cleanMediaUrl)
+            }
+            if (name == "chapter") {
+                val start = attributes.getValue("start")?.let(::parseChapterTime) ?: return
+                itemChapters += Chapter(start, attributes.getValue("title").orEmpty().trim())
+            }
         }
 
         private fun startInChannel(name: String, attributes: Attributes) {
@@ -278,9 +304,11 @@ object FeedParser {
                 durationMs = parseDurationMs(itemText("duration")),
                 audioUrl = cleanMediaUrl(rawAudio) ?: rawAudio,
                 artworkUrl = itemImage.orEmpty(),
+                chaptersUrl = itemChaptersUrl.orEmpty(),
+                chapters = tidyChapters(itemChapters),
             )
-            if (items.size >= MAX_EPISODES * 4) {
-                val kept = newest(items.values)
+            if (items.size >= limit * 4) {
+                val kept = newest(items.values, limit)
                 items.clear()
                 kept.forEach { items[it.identity] = it }
             }

@@ -39,7 +39,6 @@ import app.listen.podcast.R
 import app.listen.podcast.data.DownloadState
 import app.listen.podcast.data.Episode
 import app.listen.podcast.data.displayArtworkUrl
-import app.listen.podcast.data.findEpisode
 import app.listen.podcast.data.formatDate
 import app.listen.podcast.data.formatDuration
 import app.listen.podcast.data.startPositionOf
@@ -71,7 +70,7 @@ fun EpisodeScreen(
     val player by viewModel.player.collectAsStateWithLifecycle()
     // Kept while the page is open, even if the library lets go of the episode meanwhile.
     var episode by remember(id) { mutableStateOf<Episode?>(null) }
-    LaunchedEffect(id, ready, stored.episodesByPodcast) { stored.findEpisode(id)?.let { episode = it } }
+    LaunchedEffect(id, ready, stored.episodesByPodcast) { viewModel.findEpisode(id)?.let { episode = it } }
 
     val shown = episode
     val played = id in stored.playedIds

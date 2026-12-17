@@ -24,6 +24,10 @@ data class Episode(
     val durationMs: Long,
     val audioUrl: String,
     val artworkUrl: String = "",
+    /** Where the feed keeps this episode's chapters, if it has a file for them. */
+    val chaptersUrl: String = "",
+    /** Chapters written in the feed itself. */
+    val chapters: List<Chapter> = emptyList(),
 )
 
 /** True when the show has the same RSS feed link, whatever its scheme, "www." or closing slash. */
@@ -69,6 +73,11 @@ data class Settings(
     val speed: Float = 1f,
     val refreshOnOpen: Boolean = true,
     val backgroundRefresh: BackgroundRefresh = BackgroundRefresh.Off,
+    val notifyNewEpisodes: Boolean = false,
+    /** Download new episodes of every followed show, not only of the ones in [StoredState.autoDownload]. */
+    val autoDownloadAll: Boolean = false,
+    /** Delete a download once its episode has been played to the end. */
+    val deleteFinished: Boolean = false,
 )
 
 /** A download request handed to Android's DownloadManager. */
@@ -102,8 +111,12 @@ data class StoredState(
     val positions: Map<String, Long> = emptyMap(),
     val lastPlayed: Map<String, Long> = emptyMap(),
     val downloads: List<DownloadRecord> = emptyList(),
+    /** Ids of shows whose new episodes are downloaded as they come out. */
+    val autoDownload: Set<String> = emptySet(),
     /** Episodes that were played, latest first, whether or not their show is followed. */
     val recent: List<Episode> = emptyList(),
+    /** What the player has loaded: the current episode, then the ones up next. */
+    val queue: List<Episode> = emptyList(),
     val searches: List<String> = emptyList(),
     val feedStamps: Map<String, FeedStamp> = emptyMap(),
     val settings: Settings = Settings(),

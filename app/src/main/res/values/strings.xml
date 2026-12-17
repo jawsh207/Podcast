@@ -10,7 +10,6 @@
     <string name="tab_home">Home</string>
 
     <string name="subscribe">Subscribe</string>
-    <string name="unsubscribe">Unsubscribe</string>
     <string name="subscribe_to">Subscribe to %1$s</string>
     <string name="unsubscribe_from">Unsubscribe from %1$s</string>
 
@@ -131,6 +130,62 @@
     <string name="resume">Resume</string>
     <string name="remove">Remove</string>
     <string name="skip_back">Skip back</string>
+    <string name="skip_forward">Skip forward</string>
+    <string name="undo">Undo</string>
+    <string name="unfollowed">Unsubscribed from %1$s</string>
+    <string name="older_episodes">Show older episodes</string>
+    <string name="chapters">Chapters</string>
+    <string name="move_up">Move up</string>
+    <string name="move_down">Move down</string>
+    <string name="drag_to_reorder">Drag to reorder</string>
+    <string name="settings_notify">New-episode notifications</string>
+    <string name="settings_notify_body">For shows you follow. Uses background updates.</string>
+    <string name="notify_not_allowed">Allow notifications for Podcast in Android\'s settings first.</string>
+    <string name="settings_auto_download">Download new episodes</string>
+    <string name="settings_auto_download_body">From every show you follow. Uses background updates.</string>
+    <string name="settings_delete_finished">Delete finished downloads</string>
+    <string name="settings_delete_finished_body">Once you\'ve played them to the end</string>
+    <string name="auto_download">Download new episodes</string>
+    <string name="auto_download_on">New episodes will download as they come out.</string>
+    <string name="auto_download_all_on">Every show downloads new episodes. You can change that in Settings.</string>
+    <string name="opening_link">Opening the podcast…</string>
+    <string name="settings_backup">Back up everything</string>
+    <string name="settings_backup_body">Shows, progress, history, queue and settings, without downloads</string>
+    <string name="settings_restore">Restore a backup</string>
+    <string name="settings_restore_body">Replaces what\'s in the app now</string>
+    <string name="backup_failed">The backup could not be saved.</string>
+    <string name="backup_not_one">That file isn\'t a backup from this app.</string>
+    <string name="backup_newer">That backup is from a newer version. Update the app first.</string>
+    <string name="backup_unreadable">The file could not be read.</string>
+    <string name="restore_title">Restore this backup?</string>
+    <string name="restore">Restore</string>
+    <string name="restored">Your backup is restored.</string>
+    <string name="restore_failed">The backup could not be restored. Nothing was changed.</string>
+    <plurals name="backed_up">
+        <item quantity="one">Backed up, with %d show</item>
+        <item quantity="other">Backed up, with %d shows</item>
+    </plurals>
+    <plurals name="restore_body">
+        <item quantity="one">Saved: %2$s, with %1$d show. Restoring it replaces your shows, progress, history, queue and settings. Downloads stay.</item>
+        <item quantity="other">Saved: %2$s, with %1$d shows. Restoring it replaces your shows, progress, history, queue and settings. Downloads stay.</item>
+    </plurals>
+    <string name="settings_export">Export subscriptions</string>
+    <string name="settings_export_body">Save them as an OPML file for another podcast app</string>
+    <string name="export_failed">The file could not be saved.</string>
+    <string name="export_empty">You don\'t follow any shows yet.</string>
+    <plurals name="exported">
+        <item quantity="one">Exported %d show</item>
+        <item quantity="other">Exported %d shows</item>
+    </plurals>
+    <plurals name="new_episodes_count">
+        <item quantity="one">%d new episode</item>
+        <item quantity="other">%d new episodes</item>
+    </plurals>
+    <string name="widget_name">Player</string>
+    <string name="widget_description">What\'s playing, with play and skip buttons.</string>
+    <string name="widget_nothing">Nothing playing</string>
+    <string name="widget_nothing_body">Tap to open Podcast</string>
+    <string name="widget_preview_title">Your episode</string>
     <string name="episode_notes">Episode notes</string>
     <string name="no_notes">This episode has no notes.</string>
     <string name="queue">Queue</string>

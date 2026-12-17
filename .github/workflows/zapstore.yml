@@ -91,7 +91,10 @@ jobs:
             (umask 077; mkdir -p "$FOLDER"; printf 'podcast-zapstore:%s' "$SIGN_WITH" | sha256sum | cut -c1-64 > "$FOLDER/$BUNKER.key")
             echo "::notice title=Zapstore::Open your signer app and approve the connection, then each signature."
           fi
-          "$RUNNER_TEMP/zsp-tool" publish --json 2>&1 | tee "$RUNNER_TEMP/zapstore.log"
+          publish() { "$RUNNER_TEMP/zsp-tool" publish --json 2>&1 | tee "$RUNNER_TEMP/zapstore.log"; }
+          if [ -z "$TEST" ]; then publish; exit; fi
+          # GitHub's machines sometimes can't reach GitHub for a moment. A test can simply be repeated.
+          publish || { sleep 30; publish; } || { sleep 60; publish; }
       - name: Say how it went
         if: always()
         run: |

@@ -2,6 +2,7 @@ package app.listen.podcast.ui.show
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -18,10 +19,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -29,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,8 +46,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.listen.podcast.R
+import app.listen.podcast.data.Episode
+import app.listen.podcast.data.FeedParser
 import app.listen.podcast.data.Podcast
 import app.listen.podcast.data.subscribed
+import app.listen.podcast.ui.OlderEpisodes
 import app.listen.podcast.ui.PodcastViewModel
 import app.listen.podcast.ui.Screen
 import app.listen.podcast.ui.components.EmptyState
@@ -74,7 +81,10 @@ fun ShowScreen(
     val player by viewModel.player.collectAsStateWithLifecycle()
     val subscription = stored.subscriptions.firstOrNull { it.id == id }
     val podcast = subscription ?: stored.podcastCache[id] ?: opened[id]
-    val episodes = stored.episodesByPodcast[id].orEmpty()
+    val kept = stored.episodesByPodcast[id].orEmpty()
+    val allOlder by viewModel.older.collectAsStateWithLifecycle()
+    val older = allOlder?.takeIf { it.showId == id }
+    val episodes = remember(kept, older) { withOlder(kept, older?.episodes.orEmpty()) }
     val load = loads[id]
     // Opened from a card, the show is loading already; opened any other way, start now.
     LaunchedEffect(id, ready) { if (ready && viewModel.shows.value[id] == null) viewModel.refreshShow(id) }
@@ -83,16 +93,6 @@ fun ShowScreen(
         title = podcast?.title.orEmpty(),
         onBack = onBack,
         miniPlayer = miniPlayer,
-        actions = {
-            if (podcast != null) {
-                IconButton(onClick = { viewModel.toggleSubscription(podcast) }) {
-                    Icon(
-                        if (subscription != null) Icons.Rounded.Check else Icons.Rounded.Add,
-                        stringResource(if (subscription != null) R.string.unsubscribe else R.string.subscribe),
-                    )
-                }
-            }
-        },
     ) { padding ->
         PullToRefreshBox(
             isRefreshing = load?.loading == true && episodes.isNotEmpty(),
@@ -102,7 +102,13 @@ fun ShowScreen(
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
                 if (podcast != null) {
                     item(key = "header") {
-                        ShowHeader(podcast, subscription != null) { viewModel.toggleSubscription(podcast) }
+                        ShowHeader(
+                            podcast,
+                            followed = subscription != null,
+                            downloads = stored.settings.autoDownloadAll || id in stored.autoDownload,
+                            onToggleFollow = { viewModel.toggleSubscription(podcast) },
+                            onToggleDownloads = { viewModel.toggleAutoDownload(podcast.copy(id = id)) },
+                        )
                     }
                 }
                 load?.error?.let { error ->
@@ -130,6 +136,9 @@ fun ShowScreen(
                                 showName = false,
                             )
                         }
+                        if (podcast != null && kept.size >= FeedParser.USUAL_EPISODES) {
+                            item(key = "older") { OlderButton(older) { viewModel.loadOlder(podcast.copy(id = id)) } }
+                        }
                     }
                     load == null || load.loading -> item(key = "loading") {
                         LoadingState(stringResource(R.string.loading_episodes))
@@ -147,8 +156,33 @@ fun ShowScreen(
     }
 }
 
+/** The kept episodes with the older ones after them, each once. */
+private fun withOlder(kept: List<Episode>, older: List<Episode>): List<Episode> {
+    if (older.isEmpty()) return kept
+    val known = kept.map { it.id }.toSet()
+    return (kept + older.filter { it.id !in known }).sortedByDescending { it.publishedAt }
+}
+
+/** Fetches the episodes before the ones that are kept, and goes away once they're here. */
 @Composable
-private fun ShowHeader(podcast: Podcast, followed: Boolean, onToggleFollow: () -> Unit) {
+private fun OlderButton(older: OlderEpisodes?, onLoad: () -> Unit) {
+    when {
+        older == null -> Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+            FilledTonalButton(onClick = onLoad) { Text(stringResource(R.string.older_episodes)) }
+        }
+        older.loading -> LoadingState(stringResource(R.string.loading_episodes))
+        older.error != null -> ErrorBanner(older.error, onRetry = onLoad, modifier = Modifier.padding(16.dp))
+    }
+}
+
+@Composable
+private fun ShowHeader(
+    podcast: Podcast,
+    followed: Boolean,
+    downloads: Boolean,
+    onToggleFollow: () -> Unit,
+    onToggleDownloads: () -> Unit,
+) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -164,6 +198,14 @@ private fun ShowHeader(podcast: Podcast, followed: Boolean, onToggleFollow: () -
         Spacer(Modifier.height(16.dp))
         if (followed) {
             FilledTonalButton(onClick = onToggleFollow) { FollowLabel(Icons.Rounded.Check, R.string.subscribed) }
+            FilterChip(
+                selected = downloads,
+                onClick = onToggleDownloads,
+                label = { Text(stringResource(R.string.auto_download)) },
+                leadingIcon = {
+                    Icon(if (downloads) Icons.Rounded.DownloadDone else Icons.Rounded.Download, null, Modifier.size(18.dp))
+                },
+            )
         } else {
             Button(onClick = onToggleFollow) { FollowLabel(Icons.Rounded.Add, R.string.subscribe) }
         }

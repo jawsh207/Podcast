@@ -11,6 +11,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.listen.podcast.data.BackgroundRefresh
 import app.listen.podcast.data.PodcastRepository
+import app.listen.podcast.data.arrivedSince
 import java.util.concurrent.TimeUnit
 
 /** Looks for new episodes of followed shows while the app is not open. */
@@ -21,7 +22,10 @@ class BackgroundRefreshWorker(appContext: Context, params: WorkerParameters) :
         val repository = PodcastRepository.get(applicationContext)
         if (!repository.load()) return Result.retry()
         if (repository.state.value.settings.backgroundRefresh == BackgroundRefresh.Off) return Result.success()
+        val before = repository.state.value
         val result = repository.refreshSubscriptions()
+        val after = repository.state.value
+        if (after.settings.notifyNewEpisodes) NewEpisodeNotifier.show(applicationContext, after.arrivedSince(before))
         // Retry only when nothing could be reached, so one broken feed does not retry forever.
         return if (result.updated == 0 && result.failed > 0) Result.retry() else Result.success()
     }
