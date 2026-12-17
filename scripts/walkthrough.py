@@ -143,8 +143,12 @@ def tap_any(*texts):
     return check(False, "tap one of " + ", ".join(texts))
 
 
-def scroll_to(text, swipes=6):
+def scroll_to(text, swipes=10):
     """Scrolls down until [text] is on screen, clear of the title bar and Android's own buttons."""
+    if not find(text):
+        for _ in range(4):  # Settings opens where it was left, which can be further down.
+            shell("input swipe 540 900 540 1900 200")
+            time.sleep(1)
     for _ in range(swipes):
         spot = find(text)
         if spot and 400 < spot[1] < 2000:
