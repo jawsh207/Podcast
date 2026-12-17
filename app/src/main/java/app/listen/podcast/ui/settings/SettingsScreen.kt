@@ -106,7 +106,7 @@ fun SettingsScreen(
                 context.packageName,
                 PackageManager.PackageInfoFlags.of(0L),
             ).versionName
-        }.getOrNull().orEmpty().ifBlank { "0.1.1" }
+        }.getOrNull().orEmpty().ifBlank { "0.2.0" }
     }
     val themeOptions = listOf(
         Option(ThemeMode.System.ordinal, stringResource(R.string.theme_system)),
