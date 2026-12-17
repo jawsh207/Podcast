@@ -85,10 +85,11 @@ jobs:
             CLAIM_NPUB=${NPUB:-79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798}
           else
             # A signer ties a bunker link to the first program that uses it, and zsp would be a new one on
-            # every machine. Deriving its key from the link keeps it the same program each time.
+            # every machine. Deriving its key from the link keeps it the same program each time. The text
+            # hashed with the link must match the other apps' workflows, which share this link.
             BUNKER=$(sed -E 's|^bunker://([0-9a-fA-F]{64}).*|\1|' <<< "$SIGN_WITH" | tr A-F a-f)
             FOLDER="${XDG_CONFIG_HOME:-$HOME/.config}/zsp/bunker-keys"
-            (umask 077; mkdir -p "$FOLDER"; printf 'podcast-zapstore:%s' "$SIGN_WITH" | sha256sum | cut -c1-64 > "$FOLDER/$BUNKER.key")
+            (umask 077; mkdir -p "$FOLDER"; printf 'zapstore-ci-bunker-client\n%s' "$SIGN_WITH" | sha256sum | cut -c1-64 > "$FOLDER/$BUNKER.key")
             echo "::notice title=Zapstore::Open your signer app and approve the connection, then each signature."
           fi
           publish() { "$RUNNER_TEMP/zsp-tool" publish --json 2>&1 | tee "$RUNNER_TEMP/zapstore.log"; }
