@@ -41,6 +41,15 @@ jobs:
       TEST: ${{ (github.event_name != 'workflow_dispatch' || inputs.test) && 'yes' || '' }}
       NPUB: ${{ inputs.npub }}
     steps:
+      # Some of GitHub's machines reach api.github.com through a proxy on the machine itself. zsp
+      # refuses local addresses, so stop before the signer is involved.
+      - name: Check this machine can be used
+        run: |
+          if getent ahostsv4 api.github.com | grep -q '^127\.'; then
+            echo "::error title=Run it again::GitHub gave this run a machine Zapstore's tool can't use. Nothing was sent. Run the workflow again to get another."
+            exit 1
+          fi
+
       - uses: actions/checkout@v7
       - name: Check what's needed
         env:
@@ -61,6 +70,9 @@ jobs:
           [ "$(git rev-parse HEAD)" = "$ZSP_COMMIT" ] || { echo "::error::$ZSP_TAG has changed."; exit 1; }
           sed -i 's/ProofSigner: *hotboxProofSigner(),/ProofSigner: releaseKeySigner(),/' cmd/zsp/publish.go
           grep -q 'releaseKeySigner()' cmd/zsp/publish.go
+          # Ask the signer even when a relay in its link is down (zsp waits for all of them), allow
+          # three minutes to approve, and say in the log which relays took each request.
+          git apply "$GITHUB_WORKSPACE/scripts/zapstore/zsp-signer.patch" || { echo "::error::Couldn't patch zsp's signer connection."; exit 1; }
           go build -o "$RUNNER_TEMP/zsp-tool" ./cmd/zsp 2>&1 | tee "$RUNNER_TEMP/zapstore.log"
       - name: Set up the signing key
         env:

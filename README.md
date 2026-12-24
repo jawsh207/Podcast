@@ -146,10 +146,10 @@ To publish, from a phone or computer:
 1. Once: in a signer app that holds your Nostr key, such as Amber, make a bunker connection. Add its
    `bunker://` link as a repository secret named `SIGN_WITH`.
 2. After each release: open **Actions → Zapstore publish → Run workflow**, type your `npub` and run it.
-   Keep the signer open and approve what it asks, promptly.
+   Keep the signer open: approve the connection within three minutes, then each signature.
 
 The first run also claims the app, which ties the release key to your Nostr key. A claim lasts about two
-years. Tick **Test run** to check everything without sending anything.
+years. If a run says to run it again, nothing was sent: just start another. Tick **Test run** to check everything without sending anything.
 
 ## Permissions
 
