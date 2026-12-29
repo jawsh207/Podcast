@@ -683,16 +683,17 @@ def per_show():
     tap("Queue")
     following = up_next()
     back()
-    seek_to(0.9)
+    seek_to(0.85)
     note("moved to %d ms, with %s up next" % (player()[1], following))
     if check(bool(following), "there's an episode up next"):
-        for _ in range(20):
-            if loaded() == following[0]:
-                break
-            time.sleep(2)
+        # Played to its real end, the episode would need half a minute more than this.
+        end = time.time() + 35
+        while time.time() < end and loaded() != following[0]:
+            time.sleep(1)
         check(loaded() == following[0], "the outro is skipped for the next episode: %s" % loaded())
+        time.sleep(3)
         playing, at = player()
-        check(playing and 30_000 < at < 90_000, "which starts after its own intro (at %d ms)" % at)
+        check(playing and 30_000 <= at < 90_000, "which starts after its own intro (at %d ms)" % at)
     shell("input keyevent KEYCODE_MEDIA_PAUSE")
     home()
 
