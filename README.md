@@ -10,7 +10,7 @@ back and a player that shrinks into the mini player.
 
 <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" width="200" alt="Home"> <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" width="200" alt="Now playing"> <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3.png" width="200" alt="A show">
 
-<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4.png" width="200" alt="Library"> <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5.png" width="200" alt="Home in dark mode"> <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/6.png" width="200" alt="Settings">
+<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4.png" width="200" alt="Playback settings for a show"> <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5.png" width="200" alt="Home in dark mode"> <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/6.png" width="200" alt="Settings">
 
 Taken on an emulator with made-up shows and original covers, by the Screenshots workflow. It puts new ones
 on the `screenshots` branch, to be looked over before they're copied here.
