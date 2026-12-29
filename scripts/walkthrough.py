@@ -362,6 +362,8 @@ def walk():
         return
     time.sleep(8)
     shot("home-empty")
+    title, tall = find("Nothing for you yet"), int(re.findall(r"x(\d+)", shell("wm size"))[-1])
+    check(bool(title) and 0.42 < title[1] / tall < 0.64, "Home says there's nothing yet, in the middle: %s of %d" % (title, tall))
     tap("Explore")
     time.sleep(12)
     shot("explore")

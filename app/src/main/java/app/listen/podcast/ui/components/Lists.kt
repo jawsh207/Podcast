@@ -1,12 +1,14 @@
 package app.listen.podcast.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -136,7 +138,10 @@ private fun ListRowBody(
     }
 }
 
-/** An empty or error state: an icon in a cookie shape, a title, a line of text and an action. */
+/**
+ * An empty or error state: an icon in a cookie shape, a title, a line of text and an action, in
+ * the middle of the space it's given.
+ */
 @Composable
 fun EmptyState(
     icon: ImageVector,
@@ -147,7 +152,8 @@ fun EmptyState(
 ) {
     val shape = MaterialShapes.Cookie9Sided.toShape()
     Column(
-        modifier.fillMaxWidth().padding(32.dp),
+        modifier.fillMaxSize().padding(32.dp),
+        verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(

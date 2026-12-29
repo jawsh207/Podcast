@@ -7,8 +7,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -20,23 +20,20 @@ import app.listen.podcast.R
 import app.listen.podcast.data.displayArtworkUrl
 import app.listen.podcast.data.formatDuration
 import app.listen.podcast.data.startPositionOf
-import app.listen.podcast.data.topicNamed
 import app.listen.podcast.ui.PodcastViewModel
 import app.listen.podcast.ui.Screen
+import app.listen.podcast.ui.components.EmptyState
 import app.listen.podcast.ui.components.EpisodeRow
 import app.listen.podcast.ui.components.ShelfCard
 import app.listen.podcast.ui.components.ShelfHeader
 import app.listen.podcast.ui.components.ShowShelf
 import app.listen.podcast.ui.components.StayAtStart
 import app.listen.podcast.ui.components.rememberTabListState
-import app.listen.podcast.ui.explore.TopicShelf
-
-/** Explore rows shown on Home until the listener follows a show or plays something; null is the overall one. */
-private val STARTER_ROWS = listOf(null) + listOf("News", "Comedy", "True Crime").map(::topicNamed)
 
 /**
- * The Home tab: what to carry on with, new episodes and followed shows. Until there are any, it
- * shows a few Explore rows instead of an empty page. Pull down to look for new episodes.
+ * The Home tab: what to carry on with, new episodes and followed shows. Until a show is followed, it
+ * says there's nothing yet, under anything that can be carried on with. Pull down to look for new
+ * episodes.
  */
 @Composable
 fun HomeTab(viewModel: PodcastViewModel, onOpen: (Screen) -> Unit, modifier: Modifier = Modifier) {
@@ -46,7 +43,11 @@ fun HomeTab(viewModel: PodcastViewModel, onOpen: (Screen) -> Unit, modifier: Mod
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
     val player by viewModel.player.collectAsStateWithLifecycle()
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
-    val starting = ready && stored.subscriptions.isEmpty() && stored.recent.isEmpty()
+    val nothingFollowed = ready && stored.subscriptions.isEmpty()
+    if (nothingFollowed && home.continueListening.isEmpty()) {
+        NothingYet(modifier)
+        return
+    }
 
     val list = rememberTabListState()
     StayAtStart(
@@ -61,13 +62,7 @@ fun HomeTab(viewModel: PodcastViewModel, onOpen: (Screen) -> Unit, modifier: Mod
 
     PullToRefreshBox(
         isRefreshing = refreshing,
-        onRefresh = {
-            if (starting) {
-                STARTER_ROWS.forEach { viewModel.loadTopic(it, again = true) }
-            } else {
-                viewModel.refreshSubscriptions()
-            }
-        },
+        onRefresh = { viewModel.refreshSubscriptions() },
         modifier = modifier.fillMaxSize(),
     ) {
         LazyColumn(
@@ -116,19 +111,15 @@ fun HomeTab(viewModel: PodcastViewModel, onOpen: (Screen) -> Unit, modifier: Mod
                     EpisodeRow(viewModel, episode, stored, downloads[episode.id], player, onOpen)
                 }
             }
-            if (starting) {
-                item(key = "welcome") {
-                    Text(
-                        stringResource(R.string.home_welcome),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 12.dp),
-                    )
-                }
-                items(STARTER_ROWS, key = { "topic:${it?.name}" }) { topic ->
-                    TopicShelf(viewModel, topic, onOpen)
-                }
+            if (nothingFollowed) {
+                item(key = "nothing") { NothingYet(Modifier.padding(top = 32.dp)) }
             }
         }
     }
+}
+
+/** What Home says before any show is followed, as in Siphon and Pluck. */
+@Composable
+private fun NothingYet(modifier: Modifier) {
+    EmptyState(Icons.Rounded.AutoAwesome, stringResource(R.string.home_empty_title), stringResource(R.string.home_empty_body), modifier)
 }

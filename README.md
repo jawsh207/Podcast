@@ -18,7 +18,7 @@ on the `screenshots` branch, to be looked over before they're copied here.
 ## Features
 
 - **Home**: carry on where you stopped, see new episodes and open the shows you follow. Until you
-  follow something, it suggests a few shows. Pull down to refresh.
+  follow something, it says there's nothing yet. Pull down to refresh.
 - **Explore**: well-known shows, then rows for 16 topics, each with a full list.
 - **Library**: downloads, recently played episodes and every show you follow.
 - **Import and export**: bring your subscriptions over from another podcast app with an OPML file, or

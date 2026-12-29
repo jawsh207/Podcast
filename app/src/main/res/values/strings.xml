@@ -113,7 +113,8 @@
     <string name="well_known">Well known</string>
     <string name="your_shows">Your shows</string>
     <string name="new_episodes">New episodes</string>
-    <string name="home_welcome">Follow a few shows and their new episodes appear here. These are a place to start.</string>
+    <string name="home_empty_title">Nothing for you yet</string>
+    <string name="home_empty_body">Follow a few shows and their new episodes appear here. Meanwhile, find something on Explore.</string>
     <string name="time_left">%1$s left</string>
     <string name="more_options">More options</string>
     <string name="play_next">Play next</string>

@@ -135,6 +135,7 @@ fun SearchScreen(
                         icon = Icons.Outlined.CloudOff,
                         title = stringResource(R.string.search_failed),
                         body = state.error.orEmpty(),
+                        modifier = Modifier.fillParentMaxHeight(),
                         action = {
                             Button(onClick = { viewModel.search(state.query) }) {
                                 Text(stringResource(R.string.retry))
@@ -147,6 +148,7 @@ fun SearchScreen(
                         icon = Icons.Rounded.Search,
                         title = stringResource(R.string.no_results),
                         body = stringResource(R.string.no_results_body),
+                        modifier = Modifier.fillParentMaxHeight(),
                     )
                 }
                 else -> items(state.results, key = { it.id }) { show ->
