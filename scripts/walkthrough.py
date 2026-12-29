@@ -425,6 +425,19 @@ def walk():
     tap("Queue")
     check(wait_for("Up next"), "the queue opens")
     back()
+    # Down into the mini player and up out of it again, by dragging; then a tap while it may still
+    # be shrinking, which must open it too.
+    shell("input swipe 540 700 540 1900 400")
+    time.sleep(3)
+    check(not find("Now playing"), "dragging the player down shrinks it into the mini player")
+    mini = find("First Story", last=True)
+    if check(bool(mini), "the mini player is there"):
+        shell("input swipe %d %d %d 700 500" % (mini + (mini[0],)))
+        time.sleep(3)
+        check(bool(find("Now playing")), "dragging the mini player up opens the player")
+        shell("input swipe 540 700 540 1900 300; input tap %d %d" % mini)
+        time.sleep(3)
+        check(bool(find("Now playing")), "a tap on the mini player straight after opens the player")
     home()
     check(bool(find("Continue listening")), "Home shows what was just played without scrolling")
     shot("home-after-playing")

@@ -2,9 +2,6 @@ package app.listen.podcast.ui.player
 
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -58,7 +55,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -67,7 +63,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -87,14 +82,13 @@ import app.listen.podcast.playback.QueueItem
 import app.listen.podcast.playback.SleepChoice
 import app.listen.podcast.playback.SleepTimer
 import app.listen.podcast.ui.PodcastViewModel
+import app.listen.podcast.ui.ScreenPull
 import app.listen.podcast.ui.components.EpisodeMenu
 import app.listen.podcast.ui.components.ErrorBanner
 import app.listen.podcast.ui.components.LocalMiniArtwork
 import app.listen.podcast.ui.components.PodcastArtwork
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
@@ -110,8 +104,7 @@ fun PlayerScreen(
     viewModel: PodcastViewModel,
     onBack: () -> Unit,
     onOpenShow: (String) -> Unit,
-    reopenTicket: Int = 0,
-    closeTicket: Int = 0,
+    pull: ScreenPull,
 ) {
     val player by viewModel.player.collectAsStateWithLifecycle()
     val stored by viewModel.stored.collectAsStateWithLifecycle()
@@ -127,32 +120,9 @@ fun PlayerScreen(
         }
     }
 
-    val scope = rememberCoroutineScope()
-    val pull = remember { Animatable(0f) }
+    // The app frame holds [pull], so the mini player can pull the screen up the same way.
     val target = LocalMiniArtwork.current?.rect
-    val windowHeight = LocalWindowInfo.current.containerSize.height.toFloat()
-    val distance = (target?.top ?: windowHeight).coerceAtLeast(1f)
-    val pullState = rememberDraggableState { movement ->
-        scope.launch { pull.snapTo((pull.value + movement).coerceIn(0f, distance)) }
-    }
-    var shrinking by remember { mutableStateOf<Job?>(null) }
-    val springBack = spring<Float>(Spring.DampingRatioLowBouncy, Spring.StiffnessMedium)
-    val shrink: () -> Unit = {
-        if (shrinking?.isActive != true) {
-            shrinking = scope.launch {
-                pull.animateTo(distance, spring(stiffness = Spring.StiffnessMediumLow))
-                onBack()
-            }
-        }
-    }
-    LaunchedEffect(reopenTicket) {
-        if (reopenTicket > 0) {
-            shrinking?.cancel()
-            shrinking = null
-            pull.animateTo(0f, springBack)
-        }
-    }
-    LaunchedEffect(closeTicket) { if (closeTicket > 0) shrink() }
+    val pullState = rememberDraggableState { movement -> pull.drag(movement) }
 
     var showNotes by rememberSaveable { mutableStateOf(false) }
     var showQueue by rememberSaveable { mutableStateOf(false) }
@@ -165,9 +135,9 @@ fun PlayerScreen(
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer {
-                val amount = (pull.value / distance).coerceIn(0f, 1f)
+                val amount = (pull.offset / pull.height).coerceIn(0f, 1f)
                 if (target == null) {
-                    translationY = pull.value
+                    translationY = pull.offset
                 } else {
                     transformOrigin = TransformOrigin(0f, 0f)
                     scaleX = 1f - (1f - target.width / size.width) * amount
@@ -182,18 +152,12 @@ fun PlayerScreen(
             .draggable(
                 state = pullState,
                 orientation = Orientation.Vertical,
-                onDragStopped = { speed ->
-                    if (pull.value >= distance / 4f || speed > 2000f) {
-                        shrink()
-                    } else {
-                        scope.launch { pull.animateTo(0f, springBack) }
-                    }
-                },
+                onDragStopped = { speed -> pull.release(speed, onBack) },
             ),
     ) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = shrink) {
+                IconButton(onClick = { pull.collapse(onBack) }) {
                     Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.minimize_player))
                 }
                 Text(

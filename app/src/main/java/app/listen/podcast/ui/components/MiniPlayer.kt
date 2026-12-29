@@ -8,6 +8,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,11 +34,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
@@ -74,12 +79,67 @@ class MiniArtworkAnchor {
 /** Gives the full player access to the mini player's artwork position. */
 val LocalMiniArtwork = staticCompositionLocalOf<MiniArtworkAnchor?> { null }
 
+/** What dragging the mini player up does, step by step; the app frame moves the page (ScreenPull). */
+interface MiniPlayerPull {
+    /** A drag up began: Now playing opens in the mini player's place. */
+    fun start()
+
+    /** The finger moved [amount] pixels (negative upwards). */
+    fun drag(amount: Float)
+
+    /** The finger let go at [velocity] pixels a second, having to be [far] pixels up to open the page. */
+    fun release(far: Float, velocity: Float)
+
+    /** The drag was cut off with the mini player going away: the page opens. */
+    fun interrupted()
+}
+
 /**
- * The bar at the bottom of every screen while an episode is loaded: artwork, titles, skip back,
- * play or pause, and a thin progress line. Tapping it opens Now playing.
+ * Dragging up from here pulls Now playing open. The finger's movements keep
+ * coming here after the page opens over the mini player, since this is where it went down.
  */
 @Composable
-fun MiniPlayer(viewModel: PodcastViewModel, onOpen: () -> Unit) {
+private fun Modifier.pullUp(pull: MiniPlayerPull): Modifier {
+    val currentPull by rememberUpdatedState(pull)
+    return pointerInput(Unit) {
+        val far = 96.dp.toPx()
+        val tracker = VelocityTracker()
+        var pulling = false
+        val letGo = { velocity: Float ->
+            if (pulling) {
+                pulling = false
+                currentPull.release(far, velocity)
+            }
+        }
+        try {
+            detectVerticalDragGestures(
+                onDragStart = { tracker.resetTracking() },
+                onDragEnd = { letGo(tracker.calculateVelocity().y) },
+                onDragCancel = { letGo(0f) },
+                onVerticalDrag = { change, amount ->
+                    change.consume()
+                    tracker.addPointerInputChange(change)
+                    // Downwards does nothing until the page has been pulled up some.
+                    if (!pulling && amount < 0) {
+                        pulling = true
+                        currentPull.start()
+                    }
+                    if (pulling) currentPull.drag(amount)
+                },
+            )
+        } finally {
+            if (pulling) currentPull.interrupted()
+        }
+    }
+}
+
+/**
+ * The bar at the bottom of every screen while an episode is loaded: artwork, titles, skip back,
+ * play or pause, and a thin progress line. Tapping it opens Now playing, and so does dragging it
+ * up, the player following the finger ([pull]).
+ */
+@Composable
+fun MiniPlayer(viewModel: PodcastViewModel, onOpen: () -> Unit, pull: MiniPlayerPull) {
     val player by viewModel.player.collectAsStateWithLifecycle()
     val current = player.current
     var last by remember { mutableStateOf(current) }
@@ -96,6 +156,7 @@ fun MiniPlayer(viewModel: PodcastViewModel, onOpen: () -> Unit) {
                 playing = player.wantsToPlay,
                 buffering = player.isBuffering && player.wantsToPlay,
                 onOpen = onOpen,
+                pull = pull,
                 onSkipBack = viewModel::skipBack,
                 onToggle = viewModel::togglePlayback,
                 progress = { MiniProgress(viewModel, item.episodeId) },
@@ -110,6 +171,7 @@ private fun MiniPlayerBar(
     playing: Boolean,
     buffering: Boolean,
     onOpen: () -> Unit,
+    pull: MiniPlayerPull,
     onSkipBack: () -> Unit,
     onToggle: () -> Unit,
     progress: @Composable () -> Unit,
@@ -118,7 +180,7 @@ private fun MiniPlayerBar(
         onClick = onOpen,
         color = MaterialTheme.colorScheme.surfaceBright,
         shape = RoundedCornerShape(20.dp),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+        modifier = Modifier.pullUp(pull).fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         Column {
             Row(

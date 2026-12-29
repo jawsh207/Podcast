@@ -65,6 +65,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -77,6 +78,7 @@ import app.listen.podcast.ui.components.LocalMiniArtwork
 import app.listen.podcast.ui.components.LocalTabTaps
 import app.listen.podcast.ui.components.MiniArtworkAnchor
 import app.listen.podcast.ui.components.MiniPlayer
+import app.listen.podcast.ui.components.MiniPlayerPull
 import app.listen.podcast.ui.components.SearchPill
 import app.listen.podcast.ui.components.RestoreDialog
 import app.listen.podcast.ui.components.rememberBackupSaver
@@ -123,14 +125,18 @@ fun PodcastApp(
     val saved = rememberSaveableStateHolder()
     val snackbar = remember { SnackbarHostState() }
     var playerMinimized by remember { mutableStateOf(false) }
-    var playerReopenTicket by remember { mutableIntStateOf(0) }
-    var playerCloseTicket by remember { mutableIntStateOf(0) }
+    // The player between full size and the mini player, whichever way it's going.
+    val scope = rememberCoroutineScope()
+    val pull = remember { ScreenPull(scope) }
     // Show the full player, whether it is closed, minimised, or still shrinking away.
     val showPlayer: () -> Unit = {
         playerMinimized = false
-        playerReopenTicket += 1
-        playerCloseTicket = 0
-        if (stack.last() != Screen.Player) stack.add(Screen.Player)
+        if (stack.last() == Screen.Player) {
+            pull.expand()
+        } else {
+            pull.reset()
+            stack.add(Screen.Player)
+        }
     }
     val open: (Screen) -> Unit = { screen -> if (stack.last() != screen) stack.add(screen) }
     // A tap on the playback notification opens Now playing.
@@ -152,6 +158,17 @@ fun PodcastApp(
             back()
         }
     }
+    val miniPull = remember {
+        object : MiniPlayerPull {
+            override fun start() {
+                playerMinimized = false
+                if (stack.last() != Screen.Player) pull.startOpening { stack.add(Screen.Player) }
+            }
+            override fun drag(amount: Float) = pull.drag(amount)
+            override fun release(far: Float, velocity: Float) = pull.releaseOpening(far, velocity, closePlayer)
+            override fun interrupted() = pull.expand()
+        }
+    }
     val openFromPlayer: (Screen) -> Unit = { screen ->
         closePlayer()
         open(screen)
@@ -161,7 +178,7 @@ fun PodcastApp(
     PredictiveBackHandler(enabled = stack.size > 1) { events ->
         try {
             events.collect { backProgress = it.progress }
-            if (stack.last() == Screen.Player) playerCloseTicket += 1 else back()
+            if (stack.last() == Screen.Player) pull.collapse(closePlayer) else back()
         } finally {
             backProgress = 0f
         }
@@ -211,7 +228,7 @@ fun PodcastApp(
     openedBackup?.let { RestoreDialog(it, viewModel::restoreBackup, viewModel::closeBackup) }
     val setNotify = rememberNotificationSwitch(viewModel::setNotify, viewModel::notificationsRefused)
 
-    val miniPlayer: @Composable () -> Unit = { MiniPlayer(viewModel, onOpen = showPlayer) }
+    val miniPlayer: @Composable () -> Unit = { MiniPlayer(viewModel, onOpen = showPlayer, pull = miniPull) }
 
     val screenContent: @Composable (Screen) -> Unit = { screen ->
         when (screen) {
@@ -227,8 +244,7 @@ fun PodcastApp(
                 viewModel = viewModel,
                 onBack = closePlayer,
                 onOpenShow = { openFromPlayer(Screen.Show(it)) },
-                reopenTicket = playerReopenTicket,
-                closeTicket = playerCloseTicket,
+                pull = pull,
             )
             Screen.Settings -> SettingsScreen(
                 settings = stored.settings,
@@ -257,6 +273,8 @@ fun PodcastApp(
         Box(Modifier.fillMaxSize()) {
             val playerOnTop = stack.last() == Screen.Player && stack.size > 1
             val underIndex = if (playerOnTop) stack.lastIndex - 1 else stack.lastIndex
+            // It shrinks onto the mini player's artwork, or slides off without one.
+            pull.height = (artworkAnchor.rect?.top ?: LocalWindowInfo.current.containerSize.height.toFloat()).coerceAtLeast(1f)
             AnimatedContent(
                 targetState = underIndex to stack[underIndex],
                 contentKey = { (position, screen) -> stackKey(position, screen) },
@@ -273,7 +291,7 @@ fun PodcastApp(
             AnimatedContent(
                 targetState = if (playerOnTop) stack.lastIndex to stack.last() else null,
                 contentKey = { entry -> entry?.let { (position, screen) -> stackKey(position, screen) } },
-                transitionSpec = { playerMotion(initialState, targetState, addedScreen, playerMinimized) },
+                transitionSpec = { playerMotion(initialState, targetState, addedScreen, playerMinimized, pull.opening) },
                 label = "player",
             ) { entry ->
                 val (position, screen) = entry ?: return@AnimatedContent
@@ -410,12 +428,14 @@ private fun AnimatedContentTransitionScope<Pair<Int, Screen>>.screenMotion(
  * Vertical motion for the full player overlay. Opening from a new push slides it up from below;
  * closing normally drops it down. A swipe-down or drag that already shrank the player removes the
  * overlay without an exit transition, since the shrink animation has placed it on the mini art.
+ * Pulled up out of the mini player, it starts there, so it needs no entrance either.
  */
 private fun AnimatedContentTransitionScope<Pair<Int, Screen>?>.playerMotion(
     initial: Pair<Int, Screen>?,
     target: Pair<Int, Screen>?,
     addedScreen: Boolean,
     minimized: Boolean,
+    pulledUp: Boolean,
 ): ContentTransform {
     val rise = spring<IntOffset>(
         dampingRatio = Spring.DampingRatioNoBouncy,
@@ -424,6 +444,7 @@ private fun AnimatedContentTransitionScope<Pair<Int, Screen>?>.playerMotion(
     val fadeCurve = spring<Float>(stiffness = Spring.StiffnessMedium)
     val motion = when {
         target == null && minimized -> EnterTransition.None togetherWith ExitTransition.None
+        initial == null && pulledUp -> EnterTransition.None togetherWith ExitTransition.None
         initial == null && addedScreen ->
             (slideInVertically(rise) { it / 3 } + fadeIn(fadeCurve)) togetherWith ExitTransition.None
         initial == null -> fadeIn(fadeCurve) togetherWith ExitTransition.None

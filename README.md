@@ -33,7 +33,7 @@ on the `screenshots` branch, to be looked over before they're copied here.
 - **Home-screen widget**: what's playing, with play and skip buttons.
 - **Playback**: background playback, a sleep timer (minutes or end of episode), speed (1x
   to 2x), and skip lengths that also apply to the notification and headset buttons. Drag Now
-  playing down to shrink it into the mini player.
+  playing down to shrink it into the mini player, and the mini player up to open it.
 - **Downloads**: offline listening, on Wi-Fi only if you like. New episodes can download by themselves,
   for every show or the ones you choose, and go away once they're played.
 - **Podcast links**: opens `feed://` and `podcast://` links, and feed or show links shared from other apps.
