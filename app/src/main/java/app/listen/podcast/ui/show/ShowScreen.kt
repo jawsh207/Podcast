@@ -2,8 +2,10 @@ package app.listen.podcast.ui.show
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,6 +23,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -49,6 +52,7 @@ import app.listen.podcast.R
 import app.listen.podcast.data.Episode
 import app.listen.podcast.data.FeedParser
 import app.listen.podcast.data.Podcast
+import app.listen.podcast.data.ShowSettings
 import app.listen.podcast.data.subscribed
 import app.listen.podcast.ui.OlderEpisodes
 import app.listen.podcast.ui.PodcastViewModel
@@ -86,6 +90,7 @@ fun ShowScreen(
     val older = allOlder?.takeIf { it.showId == id }
     val episodes = remember(kept, older) { withOlder(kept, older?.episodes.orEmpty()) }
     val load = loads[id]
+    var tuning by rememberSaveable { mutableStateOf(false) }
     // Opened from a card, the show is loading already; opened any other way, start now.
     LaunchedEffect(id, ready) { if (ready && viewModel.shows.value[id] == null) viewModel.refreshShow(id) }
 
@@ -108,6 +113,8 @@ fun ShowScreen(
                             downloads = stored.settings.autoDownloadAll || id in stored.autoDownload,
                             onToggleFollow = { viewModel.toggleSubscription(podcast) },
                             onToggleDownloads = { viewModel.toggleAutoDownload(podcast.copy(id = id)) },
+                            tuned = id in stored.showSettings,
+                            onTune = { tuning = true },
                         )
                     }
                 }
@@ -154,6 +161,14 @@ fun ShowScreen(
             }
         }
     }
+    if (tuning) {
+        ShowSettingsSheet(
+            show = stored.showSettings[id] ?: ShowSettings(),
+            usualSpeed = stored.settings.speed,
+            onChange = { viewModel.setShowSettings(id, it) },
+            onDismiss = { tuning = false },
+        )
+    }
 }
 
 /** The kept episodes with the older ones after them, each once. */
@@ -182,6 +197,8 @@ private fun ShowHeader(
     downloads: Boolean,
     onToggleFollow: () -> Unit,
     onToggleDownloads: () -> Unit,
+    tuned: Boolean,
+    onTune: () -> Unit,
 ) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
@@ -198,16 +215,26 @@ private fun ShowHeader(
         Spacer(Modifier.height(16.dp))
         if (followed) {
             FilledTonalButton(onClick = onToggleFollow) { FollowLabel(Icons.Rounded.Check, R.string.subscribed) }
-            FilterChip(
-                selected = downloads,
-                onClick = onToggleDownloads,
-                label = { Text(stringResource(R.string.auto_download)) },
-                leadingIcon = {
-                    Icon(if (downloads) Icons.Rounded.DownloadDone else Icons.Rounded.Download, null, Modifier.size(18.dp))
-                },
-            )
         } else {
             Button(onClick = onToggleFollow) { FollowLabel(Icons.Rounded.Add, R.string.subscribe) }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+            if (followed) {
+                FilterChip(
+                    selected = downloads,
+                    onClick = onToggleDownloads,
+                    label = { Text(stringResource(R.string.auto_download)) },
+                    leadingIcon = {
+                        Icon(if (downloads) Icons.Rounded.DownloadDone else Icons.Rounded.Download, null, Modifier.size(18.dp))
+                    },
+                )
+            }
+            FilterChip(
+                selected = tuned,
+                onClick = onTune,
+                label = { Text(stringResource(R.string.show_playback)) },
+                leadingIcon = { Icon(Icons.Rounded.Tune, null, Modifier.size(18.dp)) },
+            )
         }
         if (podcast.description.isNotBlank()) {
             Spacer(Modifier.height(8.dp))

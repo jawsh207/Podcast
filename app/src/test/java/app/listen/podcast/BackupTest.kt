@@ -17,6 +17,7 @@ import app.listen.podcast.data.toDownloadSince
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import app.listen.podcast.data.ShowSettings
 import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
@@ -38,6 +39,7 @@ class BackupTest {
     private val library = StoredState(
         subscriptions = listOf(show("a"), show("b")),
         autoDownload = setOf("b"),
+        showSettings = mapOf("a" to ShowSettings(speed = 1.25f, introSeconds = 30), "b" to ShowSettings(outroSeconds = 60)),
         playedIds = setOf("a1"),
         positions = mapOf("a2" to 1_234L),
         lastPlayed = mapOf("a2" to 99L),
@@ -47,7 +49,7 @@ class BackupTest {
         settings = Settings(
             ThemeMode.Dark, wifiOnlyDownloads = false, skipBackSeconds = 10, skipForwardSeconds = 45, speed = 1.5f,
             refreshOnOpen = false, backgroundRefresh = BackgroundRefresh.EveryDay, notifyNewEpisodes = true,
-            autoDownloadAll = true, deleteFinished = true,
+            autoDownloadAll = true, deleteFinished = true, skipSilence = true,
         ),
     )
 
@@ -81,6 +83,10 @@ class BackupTest {
             """{"app":"app.listen.podcast","backup":1,"settings":{"theme":"Pink","speed":90,"skipBackSeconds":-4}}""",
         )
         assertEquals(Settings(), read.state.settings)
+        val shows = Backup.read(
+            """{"app":"app.listen.podcast","backup":1,"showSettings":{"a":{"speed":90,"intro":-4},"b":{"intro":15,"outro":9999},"c":7}}""",
+        )
+        assertEquals(mapOf("b" to ShowSettings(introSeconds = 15)), shows.state.showSettings)
     }
 
     @Test
@@ -99,6 +105,7 @@ class BackupTest {
         assertEquals(setOf("a1"), after.playedIds)
         assertEquals(library.queue, after.queue)
         assertEquals(library.settings, after.settings)
+        assertEquals(library.showSettings, after.showSettings)
         assertEquals(here.downloads, after.downloads)
         assertFalse("other" in after.podcastCache || "other" in after.episodesByPodcast || "other" in after.feedStamps)
         assertTrue("b" in after.episodesByPodcast)
@@ -110,6 +117,16 @@ class BackupTest {
         LibraryFiles(directory).write(StoredState(), StoredState(autoDownload = setOf("a")))
         LibraryFiles(directory).write(StoredState(autoDownload = setOf("a")), StoredState(autoDownload = setOf("a", "b")))
         assertEquals(setOf("a", "b"), LibraryFiles(directory).read().autoDownload)
+    }
+
+    @Test
+    fun theLibraryRemembersHowShowsArePlayed() {
+        val directory = folder.newFolder()
+        val chosen = StoredState(showSettings = mapOf("a" to ShowSettings(speed = 1.75f, introSeconds = 45, outroSeconds = 10)))
+        LibraryFiles(directory).write(StoredState(), chosen)
+        assertEquals(chosen.showSettings, LibraryFiles(directory).read().showSettings)
+        LibraryFiles(directory).write(chosen, StoredState())
+        assertTrue(LibraryFiles(directory).read().showSettings.isEmpty())
     }
 
     @Test

@@ -26,6 +26,7 @@ object Backup {
         .put("savedAt", at)
         .put("subscriptions", JSONArray(encodePodcasts(state.subscriptions)))
         .put("autoDownload", JSONArray(encodeStringSet(state.autoDownload)))
+        .put("showSettings", encodeShowSettings(state.showSettings))
         .put("played", JSONArray(encodeStringSet(state.playedIds)))
         .put("positions", JSONObject(encodeLongMap(state.positions)))
         .put("lastPlayed", JSONObject(encodeLongMap(state.lastPlayed)))
@@ -50,6 +51,7 @@ object Backup {
                 subscriptions = file.optJSONArray("subscriptions")?.objectList().orEmpty()
                     .mapNotNull(::podcastFromJson).distinctBy { it.id },
                 autoDownload = decodeStringSet(file.optJSONArray("autoDownload")?.toString()),
+                showSettings = decodeShowSettings(file.optJSONObject("showSettings")),
                 playedIds = decodeStringSet(file.optJSONArray("played")?.toString()),
                 positions = decodeLongMap(file.optJSONObject("positions")?.toString()),
                 lastPlayed = decodeLongMap(file.optJSONObject("lastPlayed")?.toString()),
@@ -75,6 +77,7 @@ object Backup {
         .put("notifyNewEpisodes", settings.notifyNewEpisodes)
         .put("autoDownloadAll", settings.autoDownloadAll)
         .put("deleteFinished", settings.deleteFinished)
+        .put("skipSilence", settings.skipSilence)
 
     /** Anything missing or out of range keeps its usual value, since the file may have been edited. */
     private fun settingsFromJson(file: JSONObject?): Settings {
@@ -92,6 +95,7 @@ object Backup {
             notifyNewEpisodes = file.optBoolean("notifyNewEpisodes", usual.notifyNewEpisodes),
             autoDownloadAll = file.optBoolean("autoDownloadAll", usual.autoDownloadAll),
             deleteFinished = file.optBoolean("deleteFinished", usual.deleteFinished),
+            skipSilence = file.optBoolean("skipSilence", usual.skipSilence),
         )
     }
 }

@@ -540,7 +540,7 @@ def queue():
     time.sleep(2)
     tap("Add RSS feed")
     check(wait_for("Part 200", 30), "the long show opens")
-    shell("input swipe 540 1600 540 900 1500")
+    shell("input swipe 540 1700 540 870 1500")
     time.sleep(2)
     for number in (200, 199, 198, 197):
         tap_in_row("Part %d" % number, "More options")
@@ -632,6 +632,87 @@ def older_episodes():
     check(player()[0], "an older episode plays")
     shell("input keyevent KEYCODE_MEDIA_PAUSE")
     back()
+
+
+def seek_to(part):
+    """Taps the player's seek bar at [part] (0 to 1) of its length."""
+    bars = [box(n) for n in nodes() if n.get("class") == "android.widget.SeekBar"]
+    if not check(bool(bars), "the player has a seek bar"):
+        return
+    x1, y1, x2, y2 = bars[0]
+    shell("input tap %d %d" % (x1 + (x2 - x1) * part, (y1 + y2) // 2))
+    time.sleep(2)
+
+
+def loaded():
+    """The title of the episode in the player, from Android's media session."""
+    dump = shell("dumpsys media_session")
+    title = re.search(r"description=([^,\n]*)", dump[dump.find("package=" + PACKAGE):])
+    return title[1].strip() if title else ""
+
+
+def per_show():
+    """Gives a show its own speed and skips its intro and outro. It leaves the show's next episode paused."""
+    home()
+    tap("Search podcasts")
+    time.sleep(2)
+    shell("input text 'http://10.0.2.2:8123/long.xml'")
+    time.sleep(2)
+    tap("Add RSS feed")
+    wait_for("Part 200", 30)
+    tap("Playback")
+    check(wait_for("Playback for this show"), "a show's playback settings open")
+    tap("1.5x")
+    tap("30 sec")
+    tap("45 sec", last=True)
+    shot("show-playback")
+    back()
+    for _ in range(4):
+        if find("Part 196"):
+            break
+        shell("input swipe 540 1600 540 900 1500")
+        time.sleep(1)
+    tap("Part 196")
+    tap("Play")
+    time.sleep(6)
+    playing, at = player()
+    check(playing and 30_000 < at < 60_000, "an episode starts after its show's intro (at %d ms)" % at)
+    tap("Part 196", last=True)
+    wait_for("Now playing")
+    check(wait_for("Playback speed 1.5x", 5), "the show plays at its own speed")
+    tap("Queue")
+    following = up_next()
+    back()
+    seek_to(0.9)
+    note("moved to %d ms, with %s up next" % (player()[1], following))
+    if check(bool(following), "there's an episode up next"):
+        for _ in range(20):
+            if loaded() == following[0]:
+                break
+            time.sleep(2)
+        check(loaded() == following[0], "the outro is skipped for the next episode: %s" % loaded())
+        playing, at = player()
+        check(playing and 30_000 < at < 90_000, "which starts after its own intro (at %d ms)" % at)
+    shell("input keyevent KEYCODE_MEDIA_PAUSE")
+    home()
+
+
+def skip_silence():
+    """The test episodes are nothing but silence, so with that skipped they're over in no time."""
+    tap("Settings")
+    scroll_to("Skip silence")
+    tap("Skip silence")
+    shot("skip-silence")
+    back()
+    title, start = loaded(), player()[1]
+    tap("Play", last=True)
+    at, moved = start, False
+    for _ in range(10):
+        time.sleep(1)
+        at = player()[1]
+        moved = moved or at > start + 30_000 or loaded() != title
+    check(moved, "silence is skipped (from %d to %d ms of %s)" % (start, at, title))
+    shell("input keyevent KEYCODE_MEDIA_PAUSE")
 
 
 def follow_and_undo():
@@ -833,7 +914,9 @@ def backup():
 
 
 # Notifications come before automatic downloads: whichever is first starts the background check at once.
-PARTS = [queue, older_episodes, follow_and_undo, export_list, widget, notification, auto_download, links, backup]
+# Skipping silence comes last, since it runs through the queue.
+PARTS = [queue, older_episodes, per_show, follow_and_undo, export_list, widget, notification, auto_download, links, backup,
+         skip_silence]
 
 
 def annotate(kind, title, text):

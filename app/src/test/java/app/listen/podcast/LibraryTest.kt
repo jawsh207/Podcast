@@ -8,12 +8,17 @@ import app.listen.podcast.data.LibraryFiles
 import app.listen.podcast.data.MAX_PROGRESS
 import app.listen.podcast.data.MAX_UNFOLLOWED_SHOWS
 import app.listen.podcast.data.Podcast
+import app.listen.podcast.data.Settings
+import app.listen.podcast.data.ShowSettings
 import app.listen.podcast.data.StoredState
 import app.listen.podcast.data.arrivedSince
 import app.listen.podcast.data.continueListening
 import app.listen.podcast.data.findEpisode
 import app.listen.podcast.data.newEpisodes
+import app.listen.podcast.data.outroStartOf
+import app.listen.podcast.data.playFrom
 import app.listen.podcast.data.queueToRestore
+import app.listen.podcast.data.speedOf
 import app.listen.podcast.data.subscribed
 import app.listen.podcast.data.unsubscribed
 import app.listen.podcast.data.withFeed
@@ -21,9 +26,11 @@ import app.listen.podcast.data.withImported
 import app.listen.podcast.data.withProgress
 import app.listen.podcast.data.withRecent
 import app.listen.podcast.data.withSearch
+import app.listen.podcast.data.withShowSettings
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -217,6 +224,45 @@ class LibraryTest {
         )
         assertEquals(listOf("c2", "a3"), after.arrivedSince(before).map { it.id })
         assertTrue(after.arrivedSince(after).isEmpty())
+    }
+
+    @Test
+    fun aShowCanHaveItsOwnSpeed() {
+        val state = StoredState(settings = Settings(speed = 1.5f)).withShowSettings("a", ShowSettings(speed = 1f))
+        assertEquals(1f, state.speedOf("a"))
+        assertEquals(1.5f, state.speedOf("b"))
+        assertEquals(1.5f, state.speedOf(null))
+        assertTrue(state.withShowSettings("a", ShowSettings()).showSettings.isEmpty())
+    }
+
+    @Test
+    fun theIntroIsSkippedUnlessTheEpisodeWasStarted() {
+        val state = StoredState().withShowSettings("a", ShowSettings(introSeconds = 30))
+        val fresh = episode("a1")
+        assertEquals(30_000L, state.playFrom(fresh))
+        assertEquals(0L, state.playFrom(episode("b1", "b")))
+        assertEquals(5_000L, state.withProgress("a1", 5_000L, 1L, null).playFrom(fresh))
+        assertEquals(30_000L, state.withProgress("a1", 900_000L, 1L, true).playFrom(fresh))
+        // Not known how long it is, and too short to lose that much.
+        assertEquals(30_000L, state.playFrom(episode("a2", length = 0L)))
+        assertEquals(0L, state.playFrom(episode("a3", length = 40_000L)))
+    }
+
+    @Test
+    fun theOutroStartsThatLongBeforeTheEnd() {
+        val state = StoredState().withShowSettings("a", ShowSettings(introSeconds = 30, outroSeconds = 60))
+        assertEquals(540_000L, state.outroStartOf(episode("a1"), 600_000L))
+        assertNull(state.outroStartOf(episode("a1"), 0L))
+        assertNull(state.outroStartOf(episode("a1"), 170_000L))
+        assertNull(state.outroStartOf(episode("b1", "b"), 600_000L))
+        assertNull(state.withShowSettings("a", ShowSettings(introSeconds = 30)).outroStartOf(episode("a1"), 600_000L))
+    }
+
+    @Test
+    fun onlySkippingTheIntroIsntListening() {
+        val state = StoredState(recent = listOf(episode("a1"))).withShowSettings("a", ShowSettings(introSeconds = 30))
+        assertTrue(state.withProgress("a1", 32_000L, 1L, false).continueListening().isEmpty())
+        assertEquals(1, state.withProgress("a1", 45_000L, 1L, false).continueListening().size)
     }
 
     @Test

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -85,6 +86,7 @@ fun SettingsScreen(
     onSkipBack: (Int) -> Unit,
     onSkipForward: (Int) -> Unit,
     onSpeed: (Float) -> Unit,
+    onSkipSilence: (Boolean) -> Unit,
     onWifiOnly: (Boolean) -> Unit,
     onRefreshOnOpen: (Boolean) -> Unit,
     onBackgroundRefresh: (BackgroundRefresh) -> Unit,
@@ -164,7 +166,7 @@ fun SettingsScreen(
                 ListRow(
                     Icons.Rounded.FastRewind,
                     stringResource(R.string.settings_skip_back),
-                    segmentShape(0, 3),
+                    segmentShape(0, 4),
                     row,
                     summary = skipBackOptions.firstOrNull { it.value == settings.skipBackSeconds }?.text.orEmpty(),
                     onClick = { dialog = Dialog.SkipBack },
@@ -174,7 +176,7 @@ fun SettingsScreen(
                 ListRow(
                     Icons.Rounded.FastForward,
                     stringResource(R.string.settings_skip_forward),
-                    segmentShape(1, 3),
+                    segmentShape(1, 4),
                     row,
                     summary = skipForwardOptions.firstOrNull { it.value == settings.skipForwardSeconds }?.text.orEmpty(),
                     onClick = { dialog = Dialog.SkipForward },
@@ -184,10 +186,21 @@ fun SettingsScreen(
                 ListRow(
                     Icons.Rounded.Speed,
                     stringResource(R.string.settings_speed),
-                    segmentShape(2, 3),
+                    segmentShape(2, 4),
                     row,
                     summary = speedOptions.firstOrNull { it.value == selectedSpeed }?.text.orEmpty(),
                     onClick = { dialog = Dialog.Speed },
+                )
+            }
+            item(key = "skip-silence") {
+                SwitchRow(
+                    icon = Icons.Rounded.ContentCut,
+                    title = stringResource(R.string.settings_skip_silence),
+                    summary = stringResource(R.string.settings_skip_silence_body),
+                    checked = settings.skipSilence,
+                    shape = segmentShape(3, 4),
+                    modifier = row,
+                    onChange = onSkipSilence,
                 )
             }
 

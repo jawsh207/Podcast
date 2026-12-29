@@ -13,6 +13,10 @@ import app.listen.podcast.data.BackupProblem
 import app.listen.podcast.data.Chapter
 import app.listen.podcast.data.Episode
 import app.listen.podcast.data.PLAYBACK_SPEEDS
+import app.listen.podcast.data.ShowSettings
+import app.listen.podcast.data.playFrom
+import app.listen.podcast.data.speedOf
+import app.listen.podcast.data.withShowSettings
 import app.listen.podcast.data.Podcast
 import app.listen.podcast.data.PodcastRepository
 import app.listen.podcast.data.Settings
@@ -27,7 +31,6 @@ import app.listen.podcast.data.isFeedUrl
 import app.listen.podcast.data.newEpisodes
 import app.listen.podcast.data.queueToRestore
 import app.listen.podcast.data.sameShow
-import app.listen.podcast.data.startPositionOf
 import app.listen.podcast.data.subscribed
 import app.listen.podcast.data.unsubscribed
 import app.listen.podcast.data.withProgress
@@ -457,8 +460,8 @@ class PodcastViewModel(application: Application) : AndroidViewModel(application)
             if (queue.isNotEmpty()) {
                 controller.load(
                     queue.map { it to repository.downloads.fileFor(it.id) },
-                    restored.startPositionOf(queue.first()),
-                    restored.settings.speed,
+                    restored.playFrom(queue.first()),
+                    restored.speedOf(queue.first().podcastId),
                 )
             }
             BackgroundRefreshScheduler.update(getApplication(), restored.settings.backgroundRefresh)
@@ -499,11 +502,11 @@ class PodcastViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             repository.load()
             val saved = stored.value
-            val start = saved.startPositionOf(episode)
+            val start = saved.playFrom(episode)
             repository.edit {
                 it.withRecent(episode).withProgress(episode.id, start, System.currentTimeMillis(), played = false)
             }
-            controller.play(episode, repository.downloads.fileFor(episode.id), start, saved.settings.speed)
+            controller.play(episode, repository.downloads.fileFor(episode.id), start, saved.speedOf(episode.podcastId))
         }
     }
 
@@ -517,15 +520,15 @@ class PodcastViewModel(application: Application) : AndroidViewModel(application)
         controller.enqueue(
             episode,
             repository.downloads.fileFor(episode.id),
-            saved.startPositionOf(episode),
-            saved.settings.speed,
+            saved.playFrom(episode),
+            saved.speedOf(episode.podcastId),
             next,
         )
         message(if (next) R.string.queued_next else R.string.queued_last)
     }
 
     fun playFromQueue(item: QueueItem) {
-        controller.playFromQueue(item, findEpisode(item.episodeId)?.let(stored.value::startPositionOf) ?: 0L)
+        controller.playFromQueue(item, findEpisode(item.episodeId)?.let(stored.value::playFrom) ?: 0L)
     }
 
     fun moveInQueue(item: QueueItem, place: Int) = controller.moveInQueue(item, place)
@@ -547,7 +550,7 @@ class PodcastViewModel(application: Application) : AndroidViewModel(application)
         val first = queue.firstOrNull() ?: return
         queue.forEach(repository::keep)
         val saved = stored.value
-        controller.load(queue.map { it to repository.downloads.fileFor(it.id) }, saved.startPositionOf(first), saved.settings.speed)
+        controller.load(queue.map { it to repository.downloads.fileFor(it.id) }, saved.playFrom(first), saved.speedOf(first.podcastId))
     }
 
     fun seekTo(positionMs: Long) = controller.seekTo(positionMs)
@@ -556,15 +559,30 @@ class PodcastViewModel(application: Application) : AndroidViewModel(application)
 
     fun skipForward() = controller.seekBy(stored.value.settings.skipForwardSeconds * 1_000L)
 
+    /** The usual speed, for every show without its own. */
     fun setPlaybackSpeed(speed: Float) {
-        controller.setSpeed(speed)
+        if (stored.value.showSettings[currentShow()]?.speed == null) controller.setSpeed(speed)
         updateSettings { it.copy(speed = speed) }
     }
 
+    /** Sets how [showId] is played; the player follows by itself. */
+    fun setShowSettings(showId: String, show: ShowSettings) = repository.edit { it.withShowSettings(showId, show) }
+
+    private fun currentShow(): String? = player.value.current?.let { findEpisode(it.episodeId) }?.podcastId
+
+    /** Goes to the next speed: the playing show's own if it has one, or else the usual one. */
     fun cyclePlaybackSpeed() {
         val current = player.value.speed
         val index = PLAYBACK_SPEEDS.indexOfFirst { abs(it - current) < 0.01f }
-        setPlaybackSpeed(PLAYBACK_SPEEDS[(index + 1) % PLAYBACK_SPEEDS.size])
+        val next = PLAYBACK_SPEEDS[(index + 1) % PLAYBACK_SPEEDS.size]
+        val show = currentShow()
+        val own = stored.value.showSettings[show]
+        if (show != null && own?.speed != null) {
+            controller.setSpeed(next)
+            setShowSettings(show, own.copy(speed = next))
+        } else {
+            setPlaybackSpeed(next)
+        }
     }
 
     fun togglePlayed(episode: Episode) {
@@ -631,6 +649,8 @@ class PodcastViewModel(application: Application) : AndroidViewModel(application)
     /** Turns automatic downloads for every followed show on or off. */
     fun setAutoDownloadAll(on: Boolean) =
         if (on) needBackgroundUpdates { it.copy(autoDownloadAll = true) } else updateSettings { it.copy(autoDownloadAll = false) }
+
+    fun setSkipSilence(on: Boolean) = updateSettings { it.copy(skipSilence = on) }
 
     fun setDeleteFinished(on: Boolean) = updateSettings { it.copy(deleteFinished = on) }
 

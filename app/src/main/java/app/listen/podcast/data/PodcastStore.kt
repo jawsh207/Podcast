@@ -100,6 +100,7 @@ class PodcastStore private constructor(private val context: Context) {
             preferences[Keys.NOTIFY] = settings.notifyNewEpisodes
             preferences[Keys.AUTO_DOWNLOAD_ALL] = settings.autoDownloadAll
             preferences[Keys.DELETE_FINISHED] = settings.deleteFinished
+            preferences[Keys.SKIP_SILENCE] = settings.skipSilence
         }
     }
 
@@ -131,6 +132,7 @@ class PodcastStore private constructor(private val context: Context) {
         notifyNewEpisodes = this[Keys.NOTIFY] ?: false,
         autoDownloadAll = this[Keys.AUTO_DOWNLOAD_ALL] ?: false,
         deleteFinished = this[Keys.DELETE_FINISHED] ?: false,
+        skipSilence = this[Keys.SKIP_SILENCE] ?: false,
     )
 
     private object Keys {
@@ -144,5 +146,6 @@ class PodcastStore private constructor(private val context: Context) {
         val NOTIFY = booleanPreferencesKey("notify_new_episodes")
         val AUTO_DOWNLOAD_ALL = booleanPreferencesKey("auto_download_all")
         val DELETE_FINISHED = booleanPreferencesKey("delete_finished")
+        val SKIP_SILENCE = booleanPreferencesKey("skip_silence")
     }
 }

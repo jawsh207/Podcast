@@ -261,6 +261,7 @@ fun PodcastApp(
                 onSkipBack = viewModel::setSkipBack,
                 onSkipForward = viewModel::setSkipForward,
                 onSpeed = viewModel::setPlaybackSpeed,
+                onSkipSilence = viewModel::setSkipSilence,
                 onWifiOnly = viewModel::setWifiOnly,
                 onRefreshOnOpen = viewModel::setRefreshOnOpen,
                 onBackgroundRefresh = viewModel::setBackgroundRefresh,

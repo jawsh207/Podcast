@@ -21,8 +21,10 @@ import androidx.media3.session.MediaSessionService
 import app.listen.podcast.MainActivity
 import app.listen.podcast.data.HTTP_USER_AGENT
 import app.listen.podcast.data.PodcastRepository
+import app.listen.podcast.data.outroStartOf
+import app.listen.podcast.data.playFrom
 import app.listen.podcast.data.queueToRestore
-import app.listen.podcast.data.startPositionOf
+import app.listen.podcast.data.speedOf
 import app.listen.podcast.data.withProgress
 import app.listen.podcast.data.withRecent
 import app.listen.podcast.widget.PlayerWidget
@@ -34,6 +36,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -41,13 +45,17 @@ import kotlinx.coroutines.launch
  * notification, lock screen and headphone controls.
  *
  * It also saves how far each episode has been played. That belongs here rather than in the
- * screens because playback carries on after the app has been swiped away.
+ * screens because playback carries on after the app has been swiped away. For the same reason it
+ * plays each show the way that was chosen for it: its speed, and without its intro and outro.
  */
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var repository: PodcastRepository
+
+    /** The episode playing towards its show's outro. Going there by hand plays it, so that clears this. */
+    private var headingForOutro: String? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -90,6 +98,55 @@ class PlaybackService : MediaSessionService() {
         }
         scope.launch { saveWhilePlaying(player) }
         scope.launch { runSleepTimer(player) }
+        scope.launch { skipOutros(player) }
+        scope.launch {
+            repository.state.map { it.settings to it.showSettings }.distinctUntilChanged().collect { (settings, _) ->
+                player.skipSilenceEnabled = settings.skipSilence
+                applySpeed(player)
+            }
+        }
+    }
+
+    /** Plays at the speed chosen for the current episode's show. */
+    private fun applySpeed(player: Player) {
+        val id = player.currentMediaItem?.mediaId ?: return
+        val speed = repository.state.value.speedOf(repository.findEpisode(id)?.podcastId)
+        if (player.playbackParameters.speed != speed) player.setPlaybackSpeed(speed)
+    }
+
+    /** Ends each episode where its show's outro begins. */
+    private suspend fun skipOutros(player: ExoPlayer) {
+        while (true) {
+            delay(OUTRO_CHECK_MS)
+            val state = repository.state.value
+            if (state.showSettings.isEmpty() || !player.isPlaying) continue
+            val id = player.currentMediaItem?.mediaId ?: continue
+            val outro = repository.findEpisode(id)?.let { state.outroStartOf(it, player.duration) } ?: continue
+            if (player.currentPosition < outro) {
+                headingForOutro = id
+            } else if (headingForOutro == id) {
+                headingForOutro = null
+                finishEarly(player, id)
+            }
+        }
+    }
+
+    /** Does what the end of an episode does: marks it played and goes on to the next, unless the sleep timer waited for this. */
+    private fun finishEarly(player: ExoPlayer, id: String) {
+        save(id, player.currentPosition, played = true)
+        val next = player.currentMediaItemIndex + 1
+        when {
+            player.pauseAtEndOfMediaItems -> {
+                player.pause()
+                SleepTimer.cancel()
+            }
+            next < player.mediaItemCount -> {
+                val episode = repository.findEpisode(player.getMediaItemAt(next).mediaId)
+                player.seekTo(next, episode?.let(repository.state.value::playFrom) ?: 0L)
+            }
+            player.isCurrentMediaItemSeekable -> player.seekTo(player.duration)
+            else -> player.pause()
+        }
     }
 
     /** Loads the queue as it was left, ready to play but without using the network yet. */
@@ -97,14 +154,14 @@ class PlaybackService : MediaSessionService() {
         if (player.mediaItemCount > 0) return
         val (items, startMs) = savedQueue() ?: return
         player.setMediaItems(items, 0, startMs)
-        player.setPlaybackSpeed(repository.state.value.settings.speed)
+        applySpeed(player)
     }
 
     /** The saved queue and where its first episode was left, or null when nothing was. */
     private fun savedQueue(): Pair<List<MediaItem>, Long>? {
         val saved = repository.state.value
         val queue = saved.queueToRestore().ifEmpty { return null }
-        return queue.map { playableItem(it, repository.downloads.fileFor(it.id)) } to saved.startPositionOf(queue.first())
+        return queue.map { playableItem(it, repository.downloads.fileFor(it.id)) } to saved.playFrom(queue.first())
     }
 
     /** Remembers the current episode and the ones after it. */
@@ -179,7 +236,11 @@ class PlaybackService : MediaSessionService() {
             savePosition(player)
         }
 
-        override fun onEvents(player: Player, events: Player.Events) = updateWidget(player)
+        override fun onEvents(player: Player, events: Player.Events) {
+            // Skipping silence moves the position all the time, which the widget doesn't show.
+            if (events.size() == 1 && events.contains(Player.EVENT_POSITION_DISCONTINUITY)) return
+            updateWidget(player)
+        }
 
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {
             if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) saveQueue(player)
@@ -194,6 +255,7 @@ class PlaybackService : MediaSessionService() {
             newPosition: Player.PositionInfo,
             reason: Int,
         ) {
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) headingForOutro = null
             val old = oldPosition.mediaItem?.mediaId
             val new = newPosition.mediaItem?.mediaId
             when {
@@ -207,12 +269,13 @@ class PlaybackService : MediaSessionService() {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val id = mediaItem?.mediaId ?: return
             saveQueue(player)
+            applySpeed(player)
             if (player.isPlaying) noteRecent(player)
             val state = repository.state.value
             val episode = repository.findEpisode(id) ?: return
-            // The next episode in the queue carries on from where it was left.
+            // The next episode in the queue carries on from where it was left, or after its intro.
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
-                val start = state.startPositionOf(episode)
+                val start = state.playFrom(episode)
                 if (start > 0L) player.seekTo(start)
             }
         }
@@ -326,5 +389,6 @@ class PlaybackService : MediaSessionService() {
     private companion object {
         const val SAVE_EVERY_MS = 5_000L
         const val TIMER_CHECK_MS = 20_000L
+        const val OUTRO_CHECK_MS = 500L
     }
 }

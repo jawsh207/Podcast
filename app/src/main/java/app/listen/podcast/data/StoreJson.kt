@@ -153,6 +153,27 @@ internal fun decodeLongMap(raw: String?): Map<String, Long> {
     }.getOrDefault(emptyMap())
 }
 
+internal fun encodeShowSettings(shows: Map<String, ShowSettings>): JSONObject = JSONObject().apply {
+    shows.forEach { (id, settings) ->
+        val show = JSONObject().put("intro", settings.introSeconds).put("outro", settings.outroSeconds)
+        settings.speed?.let { show.put("speed", it.toDouble()) }
+        put(id, show)
+    }
+}
+
+/** Anything out of range counts as not set, since a backup may have been edited. */
+internal fun decodeShowSettings(obj: JSONObject?): Map<String, ShowSettings> {
+    if (obj == null) return emptyMap()
+    return obj.keys().asSequence().associateWith { id ->
+        val show = obj.optJSONObject(id)
+        ShowSettings(
+            speed = show?.optDouble("speed", 0.0)?.toFloat()?.takeIf { it in 0.5f..3f },
+            introSeconds = show?.optInt("intro")?.takeIf { it in 0..600 } ?: 0,
+            outroSeconds = show?.optInt("outro")?.takeIf { it in 0..600 } ?: 0,
+        )
+    }.filterValues { it != ShowSettings() }
+}
+
 internal fun encodeStamps(stamps: Map<String, FeedStamp>): JSONObject = JSONObject().apply {
     stamps.forEach { (id, stamp) ->
         put(id, JSONObject().put("etag", stamp.etag).put("lastModified", stamp.lastModified))

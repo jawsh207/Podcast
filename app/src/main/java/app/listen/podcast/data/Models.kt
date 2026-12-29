@@ -78,6 +78,18 @@ data class Settings(
     val autoDownloadAll: Boolean = false,
     /** Delete a download once its episode has been played to the end. */
     val deleteFinished: Boolean = false,
+    /** Cut the pauses in what's playing short. */
+    val skipSilence: Boolean = false,
+)
+
+/** How one show is played, where that differs from the usual. */
+data class ShowSettings(
+    /** Its own speed, or null for the one in [Settings]. */
+    val speed: Float? = null,
+    /** How much of the start of each episode is skipped. */
+    val introSeconds: Int = 0,
+    /** How much of the end of each episode is skipped. */
+    val outroSeconds: Int = 0,
 )
 
 /** A download request handed to Android's DownloadManager. */
@@ -113,6 +125,8 @@ data class StoredState(
     val downloads: List<DownloadRecord> = emptyList(),
     /** Ids of shows whose new episodes are downloaded as they come out. */
     val autoDownload: Set<String> = emptySet(),
+    /** How shows are played, by id; only those that differ from the usual. */
+    val showSettings: Map<String, ShowSettings> = emptyMap(),
     /** Episodes that were played, latest first, whether or not their show is followed. */
     val recent: List<Episode> = emptyList(),
     /** What the player has loaded: the current episode, then the ones up next. */

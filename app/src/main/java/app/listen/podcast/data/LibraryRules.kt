@@ -130,13 +130,39 @@ internal fun StoredState.withSearch(term: String): StoredState {
     )
 }
 
-/** Where [episode] should start playing. */
+/** Saves how [showId] is played, or forgets it when that's the usual way again. */
+internal fun StoredState.withShowSettings(showId: String, show: ShowSettings): StoredState =
+    copy(showSettings = if (show == ShowSettings()) showSettings - showId else showSettings + (showId to show))
+
+/** The speed episodes of [showId] play at: the show's own, or the usual one. */
+fun StoredState.speedOf(showId: String?): Float = showSettings[showId]?.speed ?: settings.speed
+
+/** Skipping an intro and outro may take at most half of an episode, so a short one isn't mostly missed. */
+private fun ShowSettings.fits(durationMs: Long): Boolean = (introSeconds + outroSeconds) * 1_000L * 2 <= durationMs
+
+/** Where the skipped start of [episode] ends, or 0 when nothing is skipped. */
+private fun StoredState.introEndOf(episode: Episode): Long {
+    val show = showSettings[episode.podcastId] ?: return 0L
+    return if (episode.durationMs <= 0L || show.fits(episode.durationMs)) show.introSeconds * 1_000L else 0L
+}
+
+/** Where [episode] starts when it's played: where it was left, or else after its show's intro. */
+fun StoredState.playFrom(episode: Episode): Long =
+    startPositionOf(episode).takeIf { it > 0L } ?: introEndOf(episode)
+
+/** Where the skipped end of [episode], which is [durationMs] long, begins; null when nothing is skipped. */
+fun StoredState.outroStartOf(episode: Episode, durationMs: Long): Long? {
+    val show = showSettings[episode.podcastId]?.takeIf { it.outroSeconds > 0 } ?: return null
+    return if (durationMs > 0L && show.fits(durationMs)) durationMs - show.outroSeconds * 1_000L else null
+}
+
+/** Where [episode] was left, or 0 when it hasn't been started or has been finished. */
 fun StoredState.startPositionOf(episode: Episode): Long =
     startPosition(positions[episode.id] ?: 0L, episode.durationMs, episode.id in playedIds)
 
 /** Started but unfinished episodes, latest first, from any show. */
 fun StoredState.continueListening(limit: Int = 20): List<Episode> =
-    recent.filter { startPositionOf(it) > 10_000L }.take(limit)
+    recent.filter { startPositionOf(it) > introEndOf(it) + 10_000L }.take(limit)
 
 /** The newest episodes from followed shows. */
 fun StoredState.newEpisodes(limit: Int): List<Episode> =
@@ -198,6 +224,7 @@ internal fun StoredState.restored(backup: StoredState): StoredState {
         episodesByPodcast = episodesByPodcast - renamed,
         feedStamps = feedStamps - renamed,
         autoDownload = backup.autoDownload,
+        showSettings = backup.showSettings,
         playedIds = backup.playedIds,
         positions = backup.positions,
         lastPlayed = backup.lastPlayed,

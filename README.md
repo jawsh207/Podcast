@@ -26,20 +26,22 @@ on the `screenshots` branch, to be looked over before they're copied here.
 - **Search**: find shows by name or host, with past searches. Paste an RSS feed link to add it directly.
 - **Episode pages**: notes, progress and buttons, without disturbing what's playing.
 - **Show pages**: the newest episodes, and all the older ones when you ask for them.
+- **Each show its own way**: under Playback on a show's page, give it its own speed and skip a set
+  number of seconds of every episode's intro and outro.
 - **Queue**: drag episodes into order. It's still there after the app or phone restarts, and a headset's
   play button picks it up again. The X on the mini player stops playback and clears it, with Undo.
 - **Chapters**: from the show's feed or inside its MP3s. Tap one in the player to jump to it.
 - **New-episode notifications**, if you turn them on.
 - **Home-screen widget**: what's playing, with play and skip buttons.
 - **Playback**: background playback, a sleep timer (minutes or end of episode), speed (1x
-  to 2x), and skip lengths that also apply to the notification and headset buttons. Drag Now
+  to 2x), skipping silence, and skip lengths that also apply to the notification and headset buttons. Drag Now
   playing down to shrink it into the mini player, and the mini player up to open it.
 - **Downloads**: offline listening, on Wi-Fi only if you like. New episodes can download by themselves,
   for every show or the ones you choose, and go away once they're played.
 - **Podcast links**: opens `feed://` and `podcast://` links, and feed or show links shared from other apps.
 - **Backup**: save your shows, progress, history, queue and settings to one file, and restore it on
   another phone. Keep the file to yourself if you follow private feeds: their links are in it.
-- **Settings**: theme, skip lengths, speed, refresh when the app opens, background updates (off,
+- **Settings**: theme, skip lengths, speed, skip silence, refresh when the app opens, background updates (off,
   every 6 or 12 hours, or every day).
 
 ## Screens

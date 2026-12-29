@@ -67,6 +67,8 @@
     <string name="settings_skip_back">Skip back</string>
     <string name="settings_skip_forward">Skip forward</string>
     <string name="settings_speed">Playback speed</string>
+    <string name="settings_skip_silence">Skip silence</string>
+    <string name="settings_skip_silence_body">Cuts long pauses short, to get through episodes sooner.</string>
     <string name="settings_updates">Updates</string>
     <string name="settings_refresh_on_open">Refresh when app opens</string>
     <string name="settings_refresh_on_open_body">Show saved data first, then look for new episodes.</string>
@@ -223,4 +225,14 @@
         <item quantity="other">Added %d shows</item>
     </plurals>
 
+
+    <string name="show_playback">Playback</string>
+    <string name="show_playback_title">Playback for this show</string>
+    <string name="show_playback_body">An episode too short for this plays whole. One you\'ve started carries on where you left it.</string>
+    <string name="show_speed">Speed</string>
+    <string name="show_speed_usual">Usual (%1$s)</string>
+    <string name="show_intro">Skip the intro</string>
+    <string name="show_outro">Skip the outro</string>
+    <string name="seconds_short">%1$d sec</string>
+    <string name="off">Off</string>
 </resources>
