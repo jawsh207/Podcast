@@ -97,6 +97,9 @@ sealed interface AppEvent {
 
     /** [show] was unfollowed, which can still be undone. */
     data class Unfollowed(val show: Podcast) : AppEvent
+
+    /** The player was closed with more up next; [queue] is everything it had, which can still be undone. */
+    data class QueueClosed(val queue: List<Episode>) : AppEvent
 }
 
 class PodcastViewModel(application: Application) : AndroidViewModel(application) {
@@ -530,6 +533,22 @@ class PodcastViewModel(application: Application) : AndroidViewModel(application)
     fun removeFromQueue(item: QueueItem) = controller.removeFromQueue(item)
 
     fun togglePlayback() = controller.togglePlayback()
+
+    /** Stops playback and empties the queue. With more up next, it can be undone. */
+    fun closePlayer() {
+        val state = player.value
+        val queue = (listOfNotNull(state.current) + state.upNext).mapNotNull { findEpisode(it.episodeId) }
+        controller.clear()
+        if (state.upNext.isNotEmpty()) _events.trySend(AppEvent.QueueClosed(queue))
+    }
+
+    /** Puts back the [queue] that [closePlayer] emptied, paused, unless something else has been played since. */
+    fun reopenPlayer(queue: List<Episode>) {
+        val first = queue.firstOrNull() ?: return
+        queue.forEach(repository::keep)
+        val saved = stored.value
+        controller.load(queue.map { it to repository.downloads.fileFor(it.id) }, saved.startPositionOf(first), saved.settings.speed)
+    }
 
     fun seekTo(positionMs: Long) = controller.seekTo(positionMs)
 

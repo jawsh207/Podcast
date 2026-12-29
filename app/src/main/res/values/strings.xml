@@ -132,6 +132,8 @@
     <string name="skip_back">Skip back</string>
     <string name="skip_forward">Skip forward</string>
     <string name="undo">Undo</string>
+    <string name="close_player">Close player</string>
+    <string name="queue_closed">Queue cleared</string>
     <string name="unfollowed">Unsubscribed from %1$s</string>
     <string name="older_episodes">Show older episodes</string>
     <string name="chapters">Chapters</string>

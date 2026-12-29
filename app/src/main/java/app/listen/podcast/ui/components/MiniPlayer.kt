@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -135,7 +136,7 @@ private fun Modifier.pullUp(pull: MiniPlayerPull): Modifier {
 
 /**
  * The bar at the bottom of every screen while an episode is loaded: artwork, titles, skip back,
- * play or pause, and a thin progress line. Tapping it opens Now playing, and so does dragging it
+ * play or pause, close, and a thin progress line. Tapping it opens Now playing, and so does dragging it
  * up, the player following the finger ([pull]).
  */
 @Composable
@@ -159,6 +160,7 @@ fun MiniPlayer(viewModel: PodcastViewModel, onOpen: () -> Unit, pull: MiniPlayer
                 pull = pull,
                 onSkipBack = viewModel::skipBack,
                 onToggle = viewModel::togglePlayback,
+                onClose = viewModel::closePlayer,
                 progress = { MiniProgress(viewModel, item.episodeId) },
             )
         }
@@ -174,6 +176,7 @@ private fun MiniPlayerBar(
     pull: MiniPlayerPull,
     onSkipBack: () -> Unit,
     onToggle: () -> Unit,
+    onClose: () -> Unit,
     progress: @Composable () -> Unit,
 ) {
     Surface(
@@ -221,6 +224,9 @@ private fun MiniPlayerBar(
                         if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         stringResource(if (playing) R.string.pause else R.string.play),
                     )
+                }
+                IconButton(onClick = onClose) {
+                    Icon(Icons.Rounded.Close, stringResource(R.string.close_player))
                 }
             }
             progress()

@@ -576,6 +576,18 @@ def queue():
     check(up_next() == ["Part 197", "Part 200", "Part 198"], "and so is the rest: %s" % up_next())
     back()
     home()
+    # The mini player's X, and taking it back.
+    tap("Close player")
+    check(not find("Skip back"), "the X closes the mini player")
+    tap("Undo", 5)
+    if check(wait_for("Part 199", 10) and wait_for("Skip back", 5), "Undo brings the player back"):
+        spot = find("Skip back", last=True)
+        shell("input tap %d %d" % (spot[0] - 400, spot[1]))
+        wait_for("Now playing")
+        tap("Queue")
+        check(up_next() == ["Part 197", "Part 200", "Part 198"], "with its queue: %s" % up_next())
+        back()
+    home()
 
     # A headset's play button, with the app closed by Android rather than by force.
     task = re.search(r"taskId=(\d+)[^\n]*" + PACKAGE, shell("am stack list"))

@@ -216,6 +216,15 @@ fun PodcastApp(
                     )
                     if (answer == SnackbarResult.ActionPerformed) viewModel.followAgain(event.show)
                 }
+                is AppEvent.QueueClosed -> launch {
+                    snackbar.currentSnackbarData?.dismiss()
+                    val answer = snackbar.showSnackbar(
+                        context.getString(R.string.queue_closed),
+                        actionLabel = context.getString(R.string.undo),
+                        duration = SnackbarDuration.Long,
+                    )
+                    if (answer == SnackbarResult.ActionPerformed) viewModel.reopenPlayer(event.queue)
+                }
             }
         }
     }

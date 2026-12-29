@@ -27,7 +27,7 @@ on the `screenshots` branch, to be looked over before they're copied here.
 - **Episode pages**: notes, progress and buttons, without disturbing what's playing.
 - **Show pages**: the newest episodes, and all the older ones when you ask for them.
 - **Queue**: drag episodes into order. It's still there after the app or phone restarts, and a headset's
-  play button picks it up again.
+  play button picks it up again. The X on the mini player stops playback and clears it, with Undo.
 - **Chapters**: from the show's feed or inside its MP3s. Tap one in the player to jump to it.
 - **New-episode notifications**, if you turn them on.
 - **Home-screen widget**: what's playing, with play and skip buttons.
