@@ -270,6 +270,11 @@ def serve():
         sound.setsampwidth(1)
         sound.setframerate(8000)
         sound.writeframes(bytes([128]) * 8000 * 600)
+    with wave.open(os.path.join(SITE, "short [a].wav"), "wb") as sound:
+        sound.setnchannels(1)
+        sound.setsampwidth(1)
+        sound.setframerate(8000)
+        sound.writeframes(bytes([128]) * 8000 * 20)
     silent_mp3(os.path.join(SITE, "two [a].mp3"), 600, [(0, "Inside the file"), (300, "Later on")])
     with open(os.path.join(SITE, "one.json"), "w") as out:
         out.write('{"version":"1.2.0","chapters":[{"startTime":0,"title":"Opening words"},'
@@ -293,7 +298,11 @@ def serve():
                    "".join('<item><title>Part %d</title><guid>part%d</guid><pubDate>%s</pubDate>'
                            '<enclosure url="http://10.0.2.2:8123/one [a].wav" type="audio/wav"/></item>' %
                            (number, number, format_datetime(datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(days=number)))
-                           for number in range(200, 0, -1)))
+                           for number in range(200, 0, -1)).replace("<item><title>Part 195<", """<item>
+                           <title>Tiny Tale</title><guid>tiny</guid><pubDate>%s</pubDate>
+                           <enclosure url="http://10.0.2.2:8123/short [a].wav" type="audio/wav"/></item>
+                           <item><title>Part 195<""" % format_datetime(
+                               datetime(2026, 1, 1, 12, tzinfo=timezone.utc) + timedelta(days=195))))
     with open(os.path.join(SITE, "feed.xml")) as feed, open(os.path.join(SITE, "named.xml"), "w") as named:
         named.write(feed.read().replace("Test Show", "Website Show"))
     with open(os.path.join(SITE, "site.html"), "w") as page:
@@ -668,10 +677,18 @@ def per_show():
     shot("show-playback")
     back()
     for _ in range(4):
-        if find("Part 196"):
+        if find("Tiny Tale"):
             break
         shell("input swipe 540 1600 540 900 1500")
         time.sleep(1)
+    # Its feed gives no length, and it's shorter than the intro: it has to play from the start.
+    tap("Tiny Tale")
+    tap("Play")
+    time.sleep(3)
+    playing, at = player()
+    shell("input keyevent KEYCODE_MEDIA_PAUSE")
+    check(playing and 0 <= at < 20_000 and loaded() == "Tiny Tale", "an episode shorter than the intro plays whole (at %d ms)" % at)
+    back()
     tap("Part 196")
     tap("Play")
     time.sleep(6)
@@ -683,6 +700,10 @@ def per_show():
     tap("Queue")
     following = up_next()
     back()
+    seek_to(0.95)
+    time.sleep(3)
+    playing, at = player()
+    check(playing and at > 555_000 and loaded() == "Part 196", "going into the outro by hand plays it (at %d ms of %s)" % (at, loaded()))
     seek_to(0.85)
     note("moved to %d ms, with %s up next" % (player()[1], following))
     if check(bool(following), "there's an episode up next"):

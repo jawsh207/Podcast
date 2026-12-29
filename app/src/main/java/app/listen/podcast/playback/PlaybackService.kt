@@ -21,6 +21,7 @@ import androidx.media3.session.MediaSessionService
 import app.listen.podcast.MainActivity
 import app.listen.podcast.data.HTTP_USER_AGENT
 import app.listen.podcast.data.PodcastRepository
+import app.listen.podcast.data.lateIntroOf
 import app.listen.podcast.data.outroStartOf
 import app.listen.podcast.data.playFrom
 import app.listen.podcast.data.queueToRestore
@@ -56,6 +57,9 @@ class PlaybackService : MediaSessionService() {
 
     /** The episode playing towards its show's outro. Going there by hand plays it, so that clears this. */
     private var headingForOutro: String? = null
+
+    /** The current episode, until its length is known and its intro has been looked at. */
+    private var introToCheck: String? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -112,6 +116,17 @@ class PlaybackService : MediaSessionService() {
         val id = player.currentMediaItem?.mediaId ?: return
         val speed = repository.state.value.speedOf(repository.findEpisode(id)?.podcastId)
         if (player.playbackParameters.speed != speed) player.setPlaybackSpeed(speed)
+    }
+
+    /** Skips the intro of an episode whose length only its audio gives, once that has loaded. */
+    private fun skipLateIntro(player: Player) {
+        val id = player.currentMediaItem?.mediaId ?: return
+        if (id != introToCheck || player.playbackState != Player.STATE_READY || player.duration <= 0L) return
+        introToCheck = null
+        // One that was started before carries on from there.
+        if (player.currentPosition > JUST_STARTED_MS) return
+        val intro = repository.findEpisode(id)?.let { repository.state.value.lateIntroOf(it, player.duration) } ?: return
+        if (intro > 0L) player.seekTo(intro)
     }
 
     /** Ends each episode where its show's outro begins. */
@@ -244,6 +259,7 @@ class PlaybackService : MediaSessionService() {
 
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {
             if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) saveQueue(player)
+            skipLateIntro(player)
         }
 
         override fun onTracksChanged(tracks: Tracks) {
@@ -255,9 +271,13 @@ class PlaybackService : MediaSessionService() {
             newPosition: Player.PositionInfo,
             reason: Int,
         ) {
-            if (reason == Player.DISCONTINUITY_REASON_SEEK) headingForOutro = null
             val old = oldPosition.mediaItem?.mediaId
             val new = newPosition.mediaItem?.mediaId
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                headingForOutro = null
+                // Going back to the start by hand plays the intro too.
+                if (old == new) introToCheck = null
+            }
             when {
                 old != null && old != new && reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION ->
                     save(old, oldPosition.positionMs, played = true)
@@ -268,6 +288,7 @@ class PlaybackService : MediaSessionService() {
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val id = mediaItem?.mediaId ?: return
+            introToCheck = id
             saveQueue(player)
             applySpeed(player)
             if (player.isPlaying) noteRecent(player)
@@ -278,9 +299,12 @@ class PlaybackService : MediaSessionService() {
                 val start = state.playFrom(episode)
                 if (start > 0L) player.seekTo(start)
             }
+            // An episode that follows on has often loaded already, so nothing later would look at its intro.
+            skipLateIntro(player)
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
+            skipLateIntro(player)
             if (playbackState != Player.STATE_ENDED) return
             player.currentMediaItem?.mediaId?.let { save(it, player.currentPosition, played = true) }
             if (SleepTimer.choice.value == SleepChoice.EndOfEpisode) SleepTimer.cancel()
@@ -390,5 +414,6 @@ class PlaybackService : MediaSessionService() {
         const val SAVE_EVERY_MS = 5_000L
         const val TIMER_CHECK_MS = 20_000L
         const val OUTRO_CHECK_MS = 500L
+        const val JUST_STARTED_MS = 1_500L
     }
 }

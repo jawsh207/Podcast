@@ -146,9 +146,19 @@ private fun StoredState.introEndOf(episode: Episode): Long {
     return if (episode.durationMs <= 0L || show.fits(episode.durationMs)) show.introSeconds * 1_000L else 0L
 }
 
-/** Where [episode] starts when it's played: where it was left, or else after its show's intro. */
+/**
+ * Where [episode] starts when it's played: where it was left, or else after its show's intro. When
+ * the feed doesn't say how long it is, that waits until it has loaded ([lateIntroOf]).
+ */
 fun StoredState.playFrom(episode: Episode): Long =
-    startPositionOf(episode).takeIf { it > 0L } ?: introEndOf(episode)
+    startPositionOf(episode).takeIf { it > 0L } ?: if (episode.durationMs > 0L) introEndOf(episode) else 0L
+
+/**
+ * How much of the start to skip in an episode whose feed didn't say how long it is, now that it has
+ * loaded and is [durationMs] long. 0 for any other episode, and one too short for it.
+ */
+fun StoredState.lateIntroOf(episode: Episode, durationMs: Long): Long =
+    if (episode.durationMs > 0L || durationMs <= 0L) 0L else introEndOf(episode.copy(durationMs = durationMs))
 
 /** Where the skipped end of [episode], which is [durationMs] long, begins; null when nothing is skipped. */
 fun StoredState.outroStartOf(episode: Episode, durationMs: Long): Long? {

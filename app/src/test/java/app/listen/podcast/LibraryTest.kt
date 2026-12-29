@@ -14,6 +14,7 @@ import app.listen.podcast.data.StoredState
 import app.listen.podcast.data.arrivedSince
 import app.listen.podcast.data.continueListening
 import app.listen.podcast.data.findEpisode
+import app.listen.podcast.data.lateIntroOf
 import app.listen.podcast.data.newEpisodes
 import app.listen.podcast.data.outroStartOf
 import app.listen.podcast.data.playFrom
@@ -243,9 +244,21 @@ class LibraryTest {
         assertEquals(0L, state.playFrom(episode("b1", "b")))
         assertEquals(5_000L, state.withProgress("a1", 5_000L, 1L, null).playFrom(fresh))
         assertEquals(30_000L, state.withProgress("a1", 900_000L, 1L, true).playFrom(fresh))
-        // Not known how long it is, and too short to lose that much.
-        assertEquals(30_000L, state.playFrom(episode("a2", length = 0L)))
+        // Too short to lose that much.
         assertEquals(0L, state.playFrom(episode("a3", length = 40_000L)))
+    }
+
+    @Test
+    fun theIntroWaitsForTheLengthWhenTheFeedLeavesItOut() {
+        val state = StoredState().withShowSettings("a", ShowSettings(introSeconds = 30))
+        val unknown = episode("a2", length = 0L)
+        assertEquals(0L, state.playFrom(unknown))
+        assertEquals(30_000L, state.lateIntroOf(unknown, 600_000L))
+        assertEquals(0L, state.lateIntroOf(unknown, 20_000L))
+        assertEquals(0L, state.lateIntroOf(unknown, -1L))
+        assertEquals(0L, state.lateIntroOf(episode("b1", "b", length = 0L), 600_000L))
+        // Known from the feed, so it was dealt with when it started.
+        assertEquals(0L, state.lateIntroOf(episode("a1"), 600_000L))
     }
 
     @Test
